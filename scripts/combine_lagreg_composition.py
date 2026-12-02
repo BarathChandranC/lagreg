@@ -1,76 +1,45 @@
 """
-combine_lagreg_composition.py
+combine_lagreg_ladder_beforeafter.py
 
-Adapted from combine_runs.py for train_and_eval.py's output instead of
-sequential_learning_reduced.py's. Same RGB-strip composition plot (local=R,
-valid=G, global=B by default; darkness=memorization; alpha=distinct/n_gen),
-same seed-averaging-before-colour philosophy. Colour IS peak-normalized,
-same as combine_runs.py, so a clearly-dominated cell reaches full
-saturation rather than looking washed out; colour_key's legend swatches
-are correspondingly softened off pure primaries to match what's actually
-attainable in the strip, rather than showing colours the plot itself
-never produces. Same plotting primitives
-(geometric_edges/strip/annotate_composition_pct/colour_key) -- copied
-verbatim from combine_runs.py rather than re-derived, so the visual
-conventions match exactly.
-A
-WHAT'S DIFFERENT FROM combine_runs.py, AND WHY:
-  - Source data: train_eval_log_reg{tag}.json (a flat JSON list of per-step
-    dicts), not .npz. Fields are read directly by name (valid/local/global/
-    memorized/n_distinct/step) -- no epoch/step ambiguity since
-    train_and_eval.py always logs gradient steps under "step".
-  - N and seed come from the PATH, not the filename, matching how
-    combine_runs.py already does it for its N_train_<N> directories:
-    test_model_script_{n_iter}_{N}_{loss_name} gives N, and
-    models_restricted_continuous_{seed} gives seed.
-    train_eval_log_reg{tag}.json has no N/seed in its OWN filename (unlike
-    ladder_emp_*/ladder_pop_*) since save_path is already N/seed-specific --
-    this script does not need one either, for the same reason.
-  - reg_lambda is selected via the filename tag (train_eval_log_reg{tag}.json
-    where tag = str(reg_lambda).replace(".","p")), and is REQUIRED (one
-    lambda per figure) -- there is no analog of combine_runs.py's --channels
-    doing double duty as a lambda selector.
+n_global/n_local vs gradient steps, seed-averaged, arranged as a 2-rows x
+N-columns grid: columns are training-set size N, side by side left to
+right (largest N on the left, same convention as combine_loss_runs.py);
+rows are "before regularization" (top) and "after regularization"
+(bottom). Each cell plots both n_global and n_local as two lines, same as
+combine_lagreg_ladder.py.
 
-MULTI-GENERATION COLLISION (same issue as combine_lagreg_ladder_beforeafter.py,
-fixed here the same way): n_iter is baked into save_path's directory name
-(test_model_script_{n_iter}_{N}_...) via create_save_path()'s keying, but is
-NOT part of train_eval_log_reg{tag}.json's own filename. If more than one
-sweep generation (e.g. a TARGET_STEPS change, 100000 -> 200000) has ever
-written into the same --results-root, PATH_N_RE previously captured n_iter
-as group(1) and discarded it, using only group(2) (N) -- so discover() would
-silently find BOTH generations' files under the same (N, seed) key. This is
-now caught explicitly: --target-steps + --batch compute the expected n_iter
-per N (reproducing run_lagreg_nsweep_full.sh's own STEPS_PER_EPOCH/N_ITER
-arithmetic exactly) and filter to one generation; a duplicate-seed check
-raises a clear error either way, rather than silently averaging two
-different runs together.
+LAYOUT (this revision): transposed from the previous N-rows x 2-columns
+grid (which stacked N values vertically, getting tall fast) to 2-rows x
+N-columns instead, so N values sit side by side horizontally and the
+figure stays wide/short rather than narrow/tall regardless of how many N
+values are in --n-vals.
 
-THIS REVISION (styling, single-lambda mode):
-  - No plot title and no caption/subtitle line above the axes either --
-    colour_key (below the plot) carries that information on its own now.
-  - Cell composition-%% labels now prefix the generalized/valid figure with
-    "G" (matching H/B/M's letter-prefix convention), and "valid" is now
-    displayed as "generalized" everywhere (DISPLAY_NAMES). "local" is now
-    displayed as just "Bad" (was "Bad generation").
-  - colour_key is laid out horizontally below the main plot (a second,
-    short gridspec row) instead of in a narrow column beside it; the
-    "all three (equal)" swatch is removed; memorization is no longer its
-    own multi-swatch gradient row -- it's now a single grey swatch
-    appended to the end of the same row as the colour combos.
-  - Cell composition-%% labels are now LEFT-aligned (near the left edge of
-    each cell) and drawn in BLACK, instead of centered white text -- the
-    stroke outline was flipped from a dark semi-transparent stroke to a
-    light one so black text stays legible against the strip's own
-    (often dark/saturated) cell colours.
+Run once with --source pop for the population-ladder comparison, once with
+--source emp for the training-block one -- --source is a single selector, not
+a third grid dimension, matching how combine_lagreg_ladder.py already does it.
 
-Usage (run from the results root, or pass --results-root explicitly)::
+CHANGED FROM THE PREVIOUS VERSION: both columns now come from the SAME
+sweep's output. run_lagreg_nsweep_full.sh's LAMBDAS array includes 0.0
+alongside 0.1 -- reg_lambda=0.0 through train_and_eval.py already IS the
+unregularized run, tagged _reg0p0.json exactly like any other lambda,
+written into --results-dir by the SAME script. There is no longer a
+separate untagged pipeline to point at: --before-root and discover_before()
+are gone, replaced by --reg-lambda-before (default 0.0), read via the same
+discover() call as --reg-lambda-after against the same --results-root.
 
-    python combine_lagreg_composition.py \\
-        --results-root /scratch/work/chandrb1/biased-generalization/results_lagreg_sweep \\
-        --reg-lambda 0.1 --target-steps 200000 --batch 512
-    python combine_lagreg_composition.py --results-root ... --reg-lambda 0.1 \\
-        --target-steps 200000 --batch 512 \\
-        --n-vals 4096,8192,16384,65536 --require-seeds 2
+This also resolves the previous CAVEAT about whether the "before" column's
+rows would even contain n_global/n_local: since both columns are now
+produced by the identical train_and_eval.py -> LadderEvaluator.evaluate()
+-> run_eval() code path (just called with a different --reg-lambda), the
+grouped-computation question that applied to analyze_checkpoints.py's
+separate, unverified output no longer applies here.
+
+Usage (run from scripts/, no GPU needed)::
+
+    python combine_lagreg_ladder_beforeafter.py \\
+        --results-root ../results_lagreg_sweep \\
+        --reg-lambda-before 0.0 --reg-lambda-after 0.1 \\
+        --source pop --n-vals 512,1024,2048,4096,8192,16384,65536 --require-seeds 2
 """
 from argparse import ArgumentParser
 from pathlib import Path
@@ -81,74 +50,177 @@ import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.patches import Rectangle
 import matplotlib.patheffects as pe
-from matplotlib.transforms import offset_copy
 
-
-# test_model_script_{n_iter}_{N}_{loss_name} -- n_iter is group(1), N is group(2).
-PATH_N_RE = re.compile(r"test_model_script_(\d+)_(\d+)_")
-# models_restricted_continuous_{seed} (or _uniform_/_standard_, matching
-# create_save_path's dataset_tag branches -- seed is always the trailing int).
-PATH_SEED_RE = re.compile(r"models_\w+_continuous(?:_rescaled)?_(\d+)")
+_HALO = [pe.withStroke(linewidth=3.0, foreground="white")]
 
 
 def reg_tag(reg_lambda: float) -> str:
     return str(reg_lambda).replace(".", "p")
 
 
+def build_tagged_re(source: str, tag: str) -> re.Pattern:
+    return re.compile(rf"^ladder_{source}_seed(\d+)_N(\d+)_reg{re.escape(tag)}\.json$")
+
+
 def expected_n_iter(N: int, target_steps: int, batch: int) -> int:
-    """OPTIONAL CONVENIENCE ONLY -- reproduces run_lagreg_nsweep_full.sh's own
-    arithmetic to auto-generate an --n-iter-map without typing one N at a
-    time. NOT the authoritative check: n_iter is already captured directly
-    from the path by PATH_N_RE's group(1), so matching it literally (see
-    --n-iter-map) is the real mechanism and cannot go stale if this formula
-    or BATCH ever changes in a future sweep script."""
+    """OPTIONAL CONVENIENCE ONLY -- reproduces run_lagreg_nsweep_full.sh's
+    own arithmetic to auto-generate an --n-iter-map without typing one N at
+    a time. NOT the authoritative check: n_iter is already legible directly
+    in the path (test_model_script_<n_iter>_<N>_...), so matching it
+    literally (see --n-iter-map) is the real mechanism and cannot go stale
+    if this formula or BATCH ever changes in a future sweep script."""
     steps_per_epoch = -(-N // batch)   # ceil division, matches bash's (N+BATCH-1)/BATCH
     return target_steps // steps_per_epoch
 
 
-def discover(results_root: Path, reg_lambda: float, n_vals=None, n_iter_map=None, seeds=None):
-    """
-    Find every train_eval_log_reg{tag}.json under results_root, extract
-    (N, seed, n_iter) from its path, and group by N.
+PATH_N_ITER_RE = re.compile(r"test_model_script_(\d+)_\d+_")
+PATH_SEED_DIR_RE = re.compile(r"models_\w+_continuous(?:_rescaled)?_(\d+)")
+PATH_N_RE = re.compile(r"test_model_script_(\d+)_(\d+)_")
 
-    Returns {N: [(seed, path), ...]}, one entry per seed found for that N.
-    Files whose path doesn't yield both N and seed are skipped and reported,
-    same reasoning as combine_runs.py's TAGGED_RE rejection: an unparseable
-    path could be a run from an unrelated experiment sharing --results-root.
 
-    n_iter_map, if given ({N: n_iter}), additionally requires the path's OWN
-    n_iter (PATH_N_RE's group 1, read directly -- not predicted from a
-    formula) to equal n_iter_map[N] -- disambiguates multiple sweep
-    generations sharing one results_root (see module docstring).
+def discover_train_eval(roots, source: str, reg_lambda: float, n_vals=None,
+                        path_filter=None, n_iter_map=None, seeds=None):
+    """Same contract as discover(), but reading train_eval_log_reg<tag>.json.
+
+    The ladder quantities live in BOTH places: train_and_eval.py writes
+    <source>_n_global / <source>_n_local into the train_eval log at every eval
+    step, and LadderEvaluator additionally writes the standalone
+    ladder_<source>_seed<S>_N<M>_reg<tag>.json. A run can have the first
+    without the second -- results_lagreg_200k holds 14 train_eval logs per
+    lambda and no ladder files at all -- so a figure restricted to ladder
+    files silently loses those seeds.
+
+    Unlike the ladder filename, the train_eval filename carries only the
+    lambda tag, so the seed and N come from the PATH
+    (models_*_continuous_<seed> / test_model_script_<n_iter>_<N>_), exactly
+    as combine_lagreg_composition.py reads them.
     """
     tag = reg_tag(reg_lambda)
-    pattern = f"train_eval_log_reg{tag}.json"
+    runs = {}
+    filtered_out_n_iter = []
+    for root, root_seeds in roots:
+        for f in sorted(Path(root).rglob(f"train_eval_log_reg{tag}.json")):
+            if path_filter is not None and path_filter not in str(f):
+                continue
+            m_seed = PATH_SEED_DIR_RE.search(str(f))
+            m_n = PATH_N_RE.search(str(f))
+            if not (m_seed and m_n):
+                continue
+            seed = int(m_seed.group(1))
+            n_iter, N = int(m_n.group(1)), int(m_n.group(2))
+            if n_vals is not None and N not in n_vals:
+                continue
+            if seeds is not None and seed not in seeds:
+                continue
+            if root_seeds is not None and seed not in root_seeds:
+                continue
+            if n_iter_map is not None and N in n_iter_map and n_iter != n_iter_map[N]:
+                filtered_out_n_iter.append((f, n_iter, n_iter_map[N]))
+                continue
+            runs.setdefault(N, []).append((seed, f))
+    if filtered_out_n_iter:
+        print(f"filtered out {len(filtered_out_n_iter)} file(s) whose own n_iter "
+              f"(read from the path) didn't match --n-iter-map:")
+        for f, found, want in filtered_out_n_iter:
+            print(f"    {f}  (n_iter={found}, wanted {want})")
+    for N, seed_paths in runs.items():
+        seen = {}
+        for seed, f in seed_paths:
+            seen.setdefault(seed, []).append(f)
+        dupes = {sd: ps for sd, ps in seen.items() if len(ps) > 1}
+        if dupes:
+            lines = "\n".join(f"  seed={sd}:\n" + "\n".join(f"    {q}" for q in ps)
+                              for sd, ps in dupes.items())
+            raise ValueError(
+                f"N={N}, reg_lambda={reg_lambda}: duplicate seed(s) across "
+                f"{[str(r) for r, _ in roots]}:\n{lines}\n"
+                f"Pin seeds per tree (--results-root 'A@0+1,B@2+3+4') or use "
+                f"--n-iter-map.")
+    return dict(sorted(runs.items()))
+
+
+def parse_roots(spec):
+    """'A' -> [(Path(A), None)];  'A@0+1,B@2+3' -> [(Path(A), {0,1}), ...].
+
+    Same syntax as combine_lagreg_composition.py. Needed because the ten seeds
+    do not live in one tree: results_lagreg_200k holds seeds 0-1 and
+    results_lagreg_sweep holds 2-9, and a seed present in both would otherwise
+    be a duplicate-seed error rather than a choice.
+    """
+    out = []
+    for entry in str(spec).split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        if "@" in entry:
+            path, seeds = entry.split("@", 1)
+            out.append((Path(path.strip()),
+                        {int(x) for x in re.split(r"[+|]", seeds) if x.strip()}))
+        else:
+            out.append((Path(entry), None))
+    if not out:
+        raise SystemExit("--results-root is empty")
+    return out
+
+
+def discover(roots, source: str, reg_lambda: float, n_vals=None,
+            path_filter=None, n_iter_map=None, seeds=None):
+    """Find every ladder_{source}_seed<S>_N<M>_reg{tag}.json under
+    results_root for one reg_lambda. Returns {N: [(seed, path), ...]}.
+    Used for BOTH the before and after columns -- they differ only in
+    which reg_lambda tag is being searched for, not in file layout.
+
+    rglob searches the ENTIRE tree under results_root, so if more than one
+    sweep generation has ever written into this results_root (different
+    n_iter -- e.g. a step-count change like TARGET_STEPS 100000 -> 200000
+    -- changes create_save_path()'s directory but NOT the leaf filename,
+    since n_iter isn't part of ladder_{source}_seed<S>_N<M>_reg{tag}.json),
+    multiple genuinely different files can collide under the same (N, seed)
+    key here. This is caught explicitly below (duplicate seed -> error
+    naming both paths) rather than silently appended or averaged.
+
+    path_filter, if given, keeps only paths whose str() contains it -- a
+    single fixed substring, fine when only ONE N is in play.
+
+    n_iter_map, if given ({N: n_iter}), keeps only files whose OWN n_iter
+    (read directly from the path via PATH_N_ITER_RE, not predicted) equals
+    n_iter_map[N] for that file's N -- the general, formula-free fix for
+    multiple N, since n_iter differs per N even within one generation.
+    """
+    tag = reg_tag(reg_lambda)
+    tagged_re = build_tagged_re(source, tag)
     runs = {}
     skipped = []
     filtered_out_n_iter = []
-    for f in sorted(Path(results_root).rglob(pattern)):
-        s = str(f)
-        m_n = PATH_N_RE.search(s)
-        m_seed = PATH_SEED_RE.search(s)
-        if not (m_n and m_seed):
+    for root, root_seeds in roots:
+      for f in sorted(Path(root).rglob(f"ladder_{source}_seed*_N*_reg{tag}.json")):
+        if path_filter is not None and path_filter not in str(f):
+            continue
+        m = tagged_re.match(f.name)
+        if m is None:
             skipped.append(f)
             continue
-        n_iter_found = int(m_n.group(1))
-        N = int(m_n.group(2))
-        seed = int(m_seed.group(1))
+        seed, N = int(m.group(1)), int(m.group(2))
         if n_vals is not None and N not in n_vals:
             continue
         if seeds is not None and seed not in seeds:
             continue
-        if n_iter_map is not None and N in n_iter_map and n_iter_found != n_iter_map[N]:
-            filtered_out_n_iter.append((f, n_iter_found, n_iter_map[N]))
+        if root_seeds is not None and seed not in root_seeds:
             continue
+        if n_iter_map is not None and N in n_iter_map:
+            m_iter = PATH_N_ITER_RE.search(str(f))
+            if m_iter is None:
+                raise ValueError(f"{f}: --n-iter-map given but no test_model_script_<n_iter>_ "
+                                 f"segment found in path -- can't verify n_iter.")
+            n_iter_found = int(m_iter.group(1))
+            if n_iter_found != n_iter_map[N]:
+                filtered_out_n_iter.append((f, n_iter_found, n_iter_map[N]))
+                continue
         runs.setdefault(N, []).append((seed, f))
     if skipped:
-        print(f"skipped {len(skipped)} '{pattern}' file(s) whose path didn't "
-              f"match the expected N/seed pattern:")
+        print(f"skipped {len(skipped)} file(s) not matching "
+              f"'ladder_{source}_seed<S>_N<M>_reg{tag}.json':")
         for p in skipped:
             print(f"    {p}")
     if filtered_out_n_iter:
@@ -169,233 +241,278 @@ def discover(results_root: Path, reg_lambda: float, n_vals=None, n_iter_map=None
             )
             raise ValueError(
                 f"N={N}, reg_lambda={reg_lambda}: duplicate seed(s) found under "
-                f"{results_root} -- more than one sweep generation (different "
-                f"n_iter/save_path) has written into this results_root:\n{lines}\n"
-                f"Resolve with --n-iter-map (read the correct n_iter for N={N} "
-                f"straight off one of the test_model_script_<n_iter>_{N}_ paths "
-                f"above), or remove the stale generation's directory."
+                f"{[str(r) for r, _ in roots]} -- either the same seed lives in "
+                f"two trees, or more than one sweep generation has written into "
+                f"one of them and rglob is picking up both:\n{lines}\n"
+                f"Resolve by pinning seeds per tree "
+                f"(--results-root 'A@0+1,B@2+3+4'), with --n-iter-map (read the "
+                f"correct n_iter for N={N} straight off one of the "
+                f"test_model_script_<n_iter>_{N}_ paths above), with "
+                f"--path-filter (only works for a single N), or by removing the "
+                f"stale generation's directory."
             )
     return dict(sorted(runs.items()))
 
 
-# Uniform brightness factor applied to every cell colour (and to the legend
-# swatches, so they still match). 1.0 = original tone; lower = darker.
-CELL_DARKEN = 1.0
+def load_run(seed_paths, N: int, allow_partial=False,
+             keys=("n_global", "n_local")):
+    """Load every seed's ladder file for this N and return seed-mean/std of
+    n_global and n_local, plus the per-step seed count.
 
+    Strict mode (default): every seed must share the same step grid, else
+    raise -- averaging mismatched grids without interpolation is wrong.
 
-def load_run(seed_paths, N: int, mem_gain: float, channels, collapse_agg="min"):
+    allow_partial: for runs STILL IN PROGRESS, where each seed has written a
+    different number of eval rows so far. The step grid becomes the UNION of
+    whatever each seed has written, missing entries are NaN, and the mean/std
+    are nan-aware -- so a step reached by only one seed is that seed's value,
+    not an error. `counts` says how many seeds back each step, which the caller
+    reports: the right end of a partial curve is thinner evidence than the
+    left. Still refuses to interpolate: a seed contributes to a step only if it
+    actually evaluated at it, which holds here because every seed of one run
+    shares the same log-spaced eval_steps set.
     """
-    Load every seed's train_eval_log for this N, average local/valid/global/
-    memorized across seeds (raw fractions, before colour is derived -- same
-    reasoning as combine_runs.py: the plotted colour must be the colour of
-    the mean composition, not the mean of per-seed colours), then compute
-    RGB/alpha/value exactly as combine_runs.py does. Colour IS peak-
-    normalized (a clearly-dominated cell reaches full saturation on its
-    dominant channel(s) rather than looking washed out) -- the legend
-    (colour_key) is softened to match this attainable gamut instead of
-    showing unreachable pure primaries.
-    """
-    all_rows = []
+    all_rows, used = [], []
     for seed, p in seed_paths:
         with open(p) as fh:
             rows = json.load(fh)
         if not rows:
+            if allow_partial:
+                print(f"    skipping {p.name}: no eval rows written yet")
+                continue
             raise ValueError(f"{p} is empty")
+        for key in keys:
+            if key not in rows[0]:
+                raise KeyError(f"{p}: missing {key!r}; available keys: "
+                               f"{sorted(rows[0].keys())}")
         all_rows.append(sorted(rows, key=lambda r: r["step"]))
+        used.append((seed, p))
+    if not all_rows:
+        raise ValueError(f"N={N}: every seed file is empty")
 
-    steps_ref = np.array([r["step"] for r in all_rows[0]], dtype=float)
-    for (seed, p), rows in zip(seed_paths[1:], all_rows[1:]):
-        s = np.array([r["step"] for r in rows], dtype=float)
-        if s.shape != steps_ref.shape or not np.allclose(s, steps_ref):
-            raise ValueError(
-                f"{p} has a different step grid than {seed_paths[0][1]} "
-                f"({s.shape} vs {steps_ref.shape}) -- cannot average "
-                f"mismatched seeds without interpolation."
-            )
+    if not allow_partial:
+        steps_ref = np.array([r["step"] for r in all_rows[0]], dtype=float)
+        for (seed, p), rows in zip(used[1:], all_rows[1:]):
+            s = np.array([r["step"] for r in rows], dtype=float)
+            if s.shape != steps_ref.shape or not np.allclose(s, steps_ref):
+                raise ValueError(
+                    f"{p} has a different step grid than {used[0][1]} "
+                    f"({s.shape} vs {steps_ref.shape}) -- cannot average "
+                    f"mismatched seeds without interpolation. If these runs are "
+                    f"still in progress, pass --allow-partial."
+                )
+        out = {}
+        for name, key in zip(("n_global", "n_local", "loss"), keys):
+            vals = np.stack([[r[key] for r in rows] for rows in all_rows], axis=0)
+            out[name] = (vals.mean(axis=0), vals.std(axis=0))
+        return steps_ref, out, len(all_rows), np.full(len(steps_ref), len(all_rows))
 
-    def avg_field(key):
-        return np.mean(
-            np.stack([[r[key] for r in rows] for rows in all_rows], axis=0),
-            axis=0,
-        )
-
-    fields = {k: avg_field(k) for k in ("local", "valid", "global", "memorized")}
-
-    rgb = np.stack([fields[c] for c in channels], axis=-1)
-    rgb = np.clip(rgb, 0.0, 1.0)
-    peak = rgb.max(axis=-1, keepdims=True)
-    rgb = np.divide(rgb, peak, out=np.zeros_like(rgb), where=peak > 0)
-
-    mem = fields["memorized"]
-    value = np.clip(1.0 - mem_gain * mem, 0.0, 1.0)
-    rgb = rgb * value[:, None] * CELL_DARKEN
-
-    nd_all = np.stack([[r["n_distinct"] for r in rows] for rows in all_rows], axis=0)
-    n_gen = max(float(nd_all.max()), 1.0)
-    nd = nd_all.min(axis=0) if collapse_agg == "min" else nd_all.mean(axis=0)
-    alpha = nd / n_gen
-
-    return steps_ref, rgb, np.clip(alpha, 0.05, 1.0), mem, len(all_rows), fields
-
-
-# --- plotting primitives -----------------------------------------------
-
-def geometric_edges(x):
-    x = np.asarray(x, dtype=float)
-    if x.size == 1:
-        return np.array([x[0] * 0.9, x[0] * 1.1])
-    mid = np.sqrt(x[:-1] * x[1:])
-    first = x[0] ** 2 / mid[0]
-    last = x[-1] ** 2 / mid[-1]
-    return np.concatenate([[first], mid, [last]])
+    steps_ref = np.array(sorted({r["step"] for rows in all_rows for r in rows}), dtype=float)
+    index = {int(s): i for i, s in enumerate(steps_ref)}
+    out = {}
+    for name, key in zip(("n_global", "n_local", "loss"), keys):
+        vals = np.full((len(all_rows), len(steps_ref)), np.nan)
+        for j, rows in enumerate(all_rows):
+            for r in rows:
+                vals[j, index[int(r["step"])]] = r[key]
+        with np.errstate(invalid="ignore"):
+            out[name] = (np.nanmean(vals, axis=0), np.nanstd(vals, axis=0))
+    cov = np.zeros(len(steps_ref), dtype=int)
+    for rows in all_rows:
+        for r in rows:
+            cov[index[int(r["step"])]] += 1
+    return steps_ref, out, len(all_rows), cov
 
 
-NON_DISTINCT_ALPHA_CUTOFF = 0.15
+
+# Categorical pair validated via the dataviz skill's validate_palette.js
+# (light mode: CVD dE 21.6, normal-vision dE 32.3, both well clear of the
+# floors) -- blue/red, kept as a fixed assignment (n_global always blue,
+# n_local always red) rather than re-cycled per plot.
+COLOR_GLOBAL = "#2a78d6"
+COLOR_LOCAL = "#e34948"
 
 
-def strip(ax, y0, height, edges, colors):
-    for i in range(len(colors)):
-        # Collapsed-sample cells (alpha at its floor) are left blank instead
-        # of drawn as a faint, greyish wash.
-        if len(colors[i]) == 4 and colors[i][3] <= NON_DISTINCT_ALPHA_CUTOFF:
-            continue
-        ax.add_patch(Rectangle(
-            (edges[i], y0), edges[i + 1] - edges[i], height,
-            facecolor=colors[i], edgecolor="none",
-        ))
+def onset_step(steps, values, frac=0.15, min_drop=0.0):
+    """First step at which `values` has fallen `frac` of the way from its
+    early-plateau level down toward its own minimum -- the operational
+    definition of "onset of minimization" used for the dotted marker lines.
+
+    frac is a fraction of EACH CURVE'S OWN drop, so T_elb and T_global are not
+    a common level crossing, and `vmin` is taken over the whole run, so a run
+    extended further can lower the threshold and move the marker. Both matter
+    when comparing markers across runs of different length."""
+    v0 = float(np.mean(values[:2]))
+    vmin = float(values.min())
+    if v0 <= vmin:
+        return float(steps[0])
+    # A curve that never really falls has no onset to mark. Without this, a
+    # flat-but-noisy n_global still crosses 15% of its own tiny range almost
+    # immediately and plants a marker that means nothing -- which is why the
+    # small-N panels of the reference figure carry no T_global at all.
+    if (v0 - vmin) < min_drop:
+        return None
+    thresh = v0 - frac * (v0 - vmin)
+    below = np.where(values <= thresh)[0]
+    idx = int(below[0]) if len(below) else len(values) - 1
+    return float(steps[idx])
 
 
-# alpha is clipped to a [0.05, 1.0] floor (see load_run) -- a cell sitting
-# right at that floor has (near-)zero actually-distinct generations, i.e.
-# it's in the "non distinct" / collapsed-sample zone, where a composition
-# %% label would be reporting on a handful (or zero) of real samples. Those
-# labels are skipped rather than drawn.
-
-# How far into the cell (as a fraction of the cell's own log-width) the
-# left-aligned label sits, so it doesn't touch the cell's left border.
-LEFT_LABEL_INSET_FRAC = 0.04
-
-# Extra leftward shift of every cell label, in characters (one character is
-# taken as ~0.6 x fontsize points, the average glyph width of the default
-# sans-serif font). Applied as a screen-space offset, so it is the same
-# visual distance in every cell regardless of the cell's width on the log axis.
-LABEL_SHIFT_CHARS = 2
-CHAR_WIDTH_EM = 0.6
-# The first and last labelled columns get their own shift, so the leftmost
-# labels stay inside the strip (negative = move right) and the rightmost
-# labels move further left, away from the strip's right end.
-FIRST_LABEL_SHIFT_CHARS = -1
-LAST_LABEL_SHIFT_CHARS = 4
-
-# Vertical spacing between the G/H/B/M lines (1.0 = lines touching).
-LABEL_LINESPACING = 0.95
+# The two onset markers are NOT the two curve colours. The elbow line is black
+# so it reads as a reference time rather than as "the red curve's line", and
+# only the global onset carries the curve's blue -- the lag is the gap between
+# them, and a black-to-blue gap is easier to see than red-to-blue.
+COLOR_ELB = "black"
+# Test loss is a THIRD quantity on its own axis, so it is deliberately
+# achromatic and dashed: it must not read as a member of the blue/red pair.
+COLOR_LOSS = "#3a3a3a"
+# The LABELS are darker than the lines they name. The dotted global line keeps
+# the n_global curve's blue so it is read as belonging to that curve; the text
+# is a darker blue because it sits on the panel, often over the grey lag band
+# or a curve, where the lighter blue loses contrast. A thin white stroke behind
+# both labels does the rest.
+LABEL_ELB = "#000000"
+LABEL_GLOBAL = "#1433cc"
 
 
-def annotate_composition_pct(ax, y0, height, edges, valid, hallu, local, mem,
-                             alpha=None, fontsize=7.5, max_labels=12):
-    """Label at most max_labels points, evenly subsampled by INDEX -- not a
-    per-cell width-fraction threshold, which is all-or-nothing when eval
-    points are uniformly log-spaced (every cell then has the same width
-    fraction, so there's nothing for a threshold to selectively skip).
-    "G" prefixes the generalized/valid figure, matching H/B/M's own
-    letter-prefix convention (previously shown bare, with no letter).
-    Cells in the non-distinct/collapsed-sample zone (alpha at its clipped
-    floor -- see NON_DISTINCT_ALPHA_CUTOFF) are skipped: their generations
-    aren't distinct enough for the %% breakdown to mean anything.
-
-    Labels are LEFT-aligned near each cell's left edge (was: centered on
-    the cell's geometric midpoint) and drawn in BLACK (was: white) -- the
-    outline stroke was correspondingly flipped to a light, semi-transparent
-    white (was: dark) so the now-black text still reads clearly against the
-    strip's own (often dark or saturated) cell colours."""
-    valid, hallu, local, mem = map(np.asarray, (valid, hallu, local, mem))
-    def shifted(chars):
-        return offset_copy(ax.transData, fig=ax.figure,
-                           x=-chars * CHAR_WIDTH_EM * fontsize, y=0, units="points")
-    n = len(valid)
-    if n <= max_labels:
-        idxs = range(n)
-    else:
-        idxs = np.unique(np.linspace(0, n - 1, max_labels).astype(int))
-    shown = [i for i in idxs
-             if alpha is None or alpha[i] > NON_DISTINCT_ALPHA_CUTOFF]
-    for i in shown:
-        if i == shown[0]:
-            chars = FIRST_LABEL_SHIFT_CHARS
-        elif i == shown[-1]:
-            chars = LAST_LABEL_SHIFT_CHARS
-        else:
-            chars = LABEL_SHIFT_CHARS
-        # Left edge of the cell (in log space, matching the strip's log
-        # x-scale) plus a small inset, rather than the geometric-mean
-        # midpoint used for the old centered layout.
-        log_lo, log_hi = np.log10(edges[i]), np.log10(edges[i + 1])
-        x_left = 10 ** (log_lo + LEFT_LABEL_INSET_FRAC * (log_hi - log_lo))
-        label = (f"G {valid[i]*100:.0f}\nH {hallu[i]*100:.0f}\n"
-                f"B {local[i]*100:.0f}\nM {mem[i]*100:.0f}")
-        ax.text(x_left, y0 + height / 2, label, ha="left", va="center",
-                transform=shifted(chars),
-                fontsize=fontsize, fontweight="bold", color="white", zorder=7,
-                linespacing=LABEL_LINESPACING,
-                path_effects=[pe.withStroke(linewidth=1.2, foreground="black")])
-
-
-# "valid" is displayed as "generalized" everywhere a channel name is shown
-# (legend swatches, the caption line) -- the underlying JSON field/CLI
-# channel key is still "valid", only the display text changed.
-DISPLAY_NAMES = {"local": "Bad", "global": "hallucinated", "valid": "generalized"}
-
-
-def disp(name):
-    return DISPLAY_NAMES.get(name, name)
-
-
-# A cell that's "clearly dominated" by one or two channels still has a
-# nonzero peak-normalized remainder on the others -- it never actually
-# hits a literal 0. Softening the legend's zero entries up to this floor
-# makes the swatches match what the strip can really produce, instead of
-# showing pure primaries the plot itself never renders.
-LEGEND_SOFTEN_FLOOR = 0.28
+def draw_onset_lines(ax, steps, g_mean, l_mean, frac=0.15, label=True,
+                     fontsize=14.0, label_y=-0.085, label_global=None,
+                     label_elb=None, min_drop=0.0):
+    label_global = LABEL_GLOBAL if label_global is None else label_global
+    label_elb = LABEL_ELB if label_elb is None else label_elb
+    x_local = onset_step(steps, l_mean, frac, min_drop)
+    x_global = onset_step(steps, g_mean, frac, min_drop)
+    if x_local is not None:
+        ax.axvline(x_local, color=COLOR_ELB, ls=":", lw=1.8, zorder=4)
+    if x_global is not None:
+        ax.axvline(x_global, color=COLOR_GLOBAL, ls=":", lw=1.8, zorder=4)
+    if not label:
+        return None, None
+    # Anchored to the line in x (data) and to the axes in y, so the labels sit
+    # at one height across a shared-y grid whatever each cell's onsets are.
+    # Each label sits on its OUTER side (T_elb left, T_global right) so they
+    # cannot collide with each other, and flips inward when its line is close
+    # enough to the panel edge that the outer side would be clipped.
+    # Position is taken from the STEP RANGE, not ax.get_xlim(): this runs
+    # before plot_cell sets the log scale and before main() sets the shared
+    # xlim, so get_xlim() here returns a linear autoscale range whose lower
+    # bound is negative -- log10 of it is nan, every comparison is False, and
+    # BOTH labels flip inward and collide. The step grid is the same in every
+    # cell and is what the final xlim is built from, so it is the stable
+    # reference.
+    lo, hi = float(np.min(steps)), float(np.max(steps))
+    span = np.log10(hi) - np.log10(lo)
+    def axfrac(x):
+        return float((np.log10(x) - np.log10(lo)) / span) if span > 0 else 0.5
+    # Both labels are centred on their own line, so each reads as that line's
+    # caption. Each shifts inward only when its line is almost on a spine,
+    # where centring would hang half the text outside the panel.
+    e_center = x_local is not None and axfrac(x_local) > 0.06
+    g_center = x_global is not None and axfrac(x_global) < 0.90
+    ann_e = ann_g = None
+    if x_local is not None:
+        ann_e = ax.annotate(
+                    r"$\mathbf{T_{elb}}$", xy=(x_local, label_y),
+                    xycoords=("data", "axes fraction"),
+                    xytext=(0 if e_center else 4, 0),
+                    textcoords="offset points",
+                    ha="center" if e_center else "left",
+                    va="bottom" if label_y >= 0 else "top",
+                    fontsize=fontsize, color=label_elb, zorder=6,
+                    fontweight="bold", annotation_clip=False,
+                    path_effects=(_HALO if label_y >= 0 else None))
+    if x_global is not None:
+        ann_g = ax.annotate(
+                r"$\mathbf{T_{global}}$", xy=(x_global, label_y),
+                xycoords=("data", "axes fraction"),
+                xytext=(0 if g_center else -4, 0), textcoords="offset points",
+                ha="center" if g_center else "right",
+                va="bottom" if label_y >= 0 else "top",
+                fontsize=fontsize, color=label_global, zorder=6,
+                fontweight="bold", annotation_clip=False)
+    return ann_e, ann_g
 
 
-def soften(c):
-    return tuple((v if v == 1 else LEGEND_SOFTEN_FLOOR) * CELL_DARKEN for v in c)
+def plot_cell(ax, steps, out, n_seeds, show_std, title, n_markers=9,
+              box_aspect=0.85,
+              show_onset=True, onset_labels=True, onset_frac=0.15,
+              label_global=None, label_elb=None,
+              onset_fontsize=14.0, onset_min_drop=0.0, onset_label_y=-0.085,
+              loss_ylim=None,
+              loss_label=False, loss_name="test loss",
+              legend_fontsize=12.0, title_fontsize=13.0, tick_fontsize=12.0,
+              axis_fontsize=14.0):
+    g_mean, g_std = out["n_global"]
+    l_mean, l_std = out["n_local"]
 
+    # Sparse, evenly-spaced markers regardless of how many eval points there
+    # are (was: a marker at every one of ~45 points, which is what made the
+    # earlier version look cluttered/dense) -- markevery takes a stride, so
+    # convert the desired marker COUNT into one.
+    markevery = max(1, len(steps) // n_markers)
 
-def colour_key(ax, channels):
-    """Horizontal layout: one single row of swatches+labels -- the colour
-    combos plus a single grey "memorization" swatch appended at the end of
-    the same row (was: memorization shown as its own 4-swatch white->black
-    gradient on a separate row below the combos)."""
-    labels = [disp(c) for c in channels]
-    combos = [
-        (soften((1, 0, 0)), labels[0]), (soften((0, 1, 0)), labels[1]), (soften((0, 0, 1)), labels[2]),
-        (soften((1, 1, 0)), f"{labels[0]}+{labels[1]}"),
-        (soften((0, 1, 1)), f"{labels[1]}+{labels[2]}"),
-        (soften((1, 0, 1)), f"{labels[0]}+{labels[2]}"),
-        ((0.5, 0.5, 0.5), "memorization"),
-    ]
-    # Slot width scales with each label's own length (was: one fixed
-    # slot_w for all entries, which overlapped the longer combo labels like
-    # "generalized+hallucinated") -- a rough chars-to-width estimate at
-    # fontsize 8, plus fixed room for the swatch itself.
-    slot_ws = [max(2.6, 0.145 * len(lab) + 1.3) for _, lab in combos]
-    xs = np.cumsum([0.0] + slot_ws[:-1])
-    for x, (c, lab) in zip(xs, combos):
-        ax.add_patch(Rectangle((x, 1.15), 0.7, 0.7, facecolor=c, edgecolor="0.75", lw=0.6))
-        ax.text(x + 0.9, 1.5, lab, va="center", fontsize=8)
-    total_w = xs[-1] + slot_ws[-1]
+    # Shade the region BETWEEN the two curves (the lag, n_global - n_local)
+    # first, so it sits behind the std ribbons and the lines themselves.
+    ax.fill_between(steps, l_mean, g_mean, color="0.55", alpha=0.18, zorder=0)
 
-    ax.set_xlim(-0.3, total_w)
-    ax.set_ylim(0.9, 2.1)
-    ax.axis("off")
+    ax.plot(steps, g_mean, color=COLOR_GLOBAL, marker="o", ms=7.5, lw=2.2,
+            markevery=markevery, label=r"$n_{\mathrm{global}}$", zorder=3)
+    ax.plot(steps, l_mean, color=COLOR_LOCAL, marker="s", ms=7.5, lw=2.2,
+            markevery=markevery, label=r"$n_{\mathrm{local}}$", zorder=3)
+    if show_std and n_seeds > 1:
+        ax.fill_between(steps, g_mean - g_std, g_mean + g_std, color=COLOR_GLOBAL, alpha=0.15, zorder=2)
+        ax.fill_between(steps, l_mean - l_std, l_mean + l_std, color=COLOR_LOCAL, alpha=0.15, zorder=2)
+    # The loss goes on its own axis, drawn FIRST so the ladder curves sit on
+    # top of it, and with a shared ylim across the grid so panels compare.
+    ax_loss = None
+    if "loss" in out:
+        ax_loss = ax.twinx()
+        ax_loss.plot(steps, out["loss"][0], color=COLOR_LOSS, ls="--", lw=1.8,
+                     marker="^", ms=6.5, markevery=markevery,
+                     label=loss_name, zorder=1)
+        if loss_ylim is not None:
+            ax_loss.set_ylim(*loss_ylim)
+        ax_loss.tick_params(colors=COLOR_LOSS, labelsize=tick_fontsize,
+                            width=1.3)
+        ax_loss.set_zorder(ax.get_zorder() - 1)
+        ax.patch.set_visible(False)
+        if loss_label:
+            ax_loss.set_ylabel(loss_name, fontsize=axis_fontsize,
+                               color=COLOR_LOSS)
 
+    anns = (None, None)
+    if show_onset:
+        anns = draw_onset_lines(ax, steps, g_mean, l_mean, frac=onset_frac,
+                         label_global=label_global, label_elb=label_elb,
+                         label=onset_labels, fontsize=onset_fontsize,
+                         label_y=onset_label_y, min_drop=onset_min_drop)
 
-# --- main --------------------------------------------------------------
-
-def parse_seeds(s):
-    """'2,3,4' -> {2, 3, 4}; None -> None (all seeds found)."""
-    return None if s is None else set(int(x) for x in s.split(","))
+    ax.axhline(0.0, color="0.75", lw=0.8, ls=":", zorder=0)
+    ax.set_xscale("log")
+    # No background grid; full box (all four spines) instead of the
+    # left/bottom-only minimalist look -- matches the reference style.
+    # One legend for both axes -- matplotlib gives each axes its own, so the
+    # loss entry would otherwise be drawn in a second box or lost entirely.
+    handles, labels = ax.get_legend_handles_labels()
+    if ax_loss is not None:
+        h2, l2 = ax_loss.get_legend_handles_labels()
+        handles, labels = handles + h2, labels + l2
+    ax.legend(handles, labels, fontsize=legend_fontsize, loc="upper right",
+              frameon=False)
+    ax.set_title(title, fontsize=title_fontsize)
+    for s in ("top", "right", "left", "bottom"):
+        ax.spines[s].set_visible(True)
+        ax.spines[s].set_color("black")
+        ax.spines[s].set_linewidth(1.6)
+    ax.tick_params(colors="black", labelsize=tick_fontsize, width=1.3)
+    if box_aspect:
+        # box_aspect, not set_aspect: the panel BOX is forced to a fixed
+        # height/width while the data scales stay free. set_aspect would try to
+        # equate a log step axis with a risk axis, which has no meaning.
+        ax.set_box_aspect(box_aspect)
+        if ax_loss is not None:
+            ax_loss.set_box_aspect(box_aspect)
+    return ax_loss, anns
 
 
 def parse_n_iter_map(s):
@@ -408,503 +525,726 @@ def parse_n_iter_map(s):
     return out
 
 
-def render_seed_condition_grid(N_to_path, N: int, args, title, out_path):
-    """One combined grid for ONE seed and ONE condition (before OR after):
-    rows = N values (distinct here, since seed is fixed -- no duplicate-row
-    problem the way --per-seed's mixed-N-and-seed rows had). Reuses the same
-    geometric_edges/strip pipeline as main_single, just scoped to a single
-    (seed, condition)'s worth of files."""
-    channels = [c.strip() for c in args.channels.split(",")]
-    Ns_sorted = sorted(N_to_path.keys())
-    loaded = {}
-    max_n_steps = 1
-    for N in Ns_sorted:
-        seed, p = N_to_path[N]
-        steps, rgb, alpha, mem, n_seeds, fields = load_run([(seed, p)], N, args.mem_gain,
-                                                           channels, args.collapse_agg)
-        loaded[N] = (steps, rgb, alpha, fields)
-        max_n_steps = max(max_n_steps, len(steps))
 
-    fig_width = args.fig_width or max(10, 0.7 * max_n_steps)
-    Ns_arr = np.array(Ns_sorted, dtype=float)
-    y_edges = geometric_edges(Ns_arr)
-    fig, ax = plt.subplots(figsize=(fig_width, 0.9 * len(Ns_sorted) + 1.6))
+FILE_LAMBDA_RE = re.compile(r"_reg([0-9p]+)\.json$")
 
-    xmin, xmax = np.inf, -np.inf
-    yticks, ylabels = [], []
-    for row, N in enumerate(Ns_sorted):
-        steps, rgb, alpha, fields = loaded[N]
-        edges = geometric_edges(steps)
-        xmin, xmax = min(xmin, edges[0]), max(xmax, edges[-1])
-        y0, y1 = y_edges[row], y_edges[row + 1]
-        strip(ax, y0, y1 - y0, edges, [(*rgb[i], alpha[i]) for i in range(len(steps))])
-        if args.annotate_valid_pct:
-            annotate_composition_pct(ax, y0, y1 - y0, edges,
-                                     fields["valid"], fields["global"], fields["local"], fields["memorized"],
-                                     alpha=alpha,
-                                     fontsize=args.valid_pct_fontsize, max_labels=len(steps))
-        yticks.append(N)
-        ylabels.append(f"N={N:g}")
 
-    ax.set_xscale("log")
-    ax.set_yscale("log")
-    ax.set_xlim(xmin, xmax)
-    ax.set_ylim(y_edges[0], y_edges[-1])
-    ax.set_yticks(yticks)
-    ax.set_yticklabels(ylabels, fontsize=9)
-    ax.set_xlabel("gradient steps", fontsize=11)
-    for s in ("top", "right", "bottom", "left"):
-        ax.spines[s].set_visible(True)
-        ax.spines[s].set_linewidth(1.0)
-    ax.set_title(title, fontsize=12)
-    fig.tight_layout()
+def tag_lambda(tag: str) -> float:
+    """'0p01' -> 0.01. Inverse of reg_tag()."""
+    return float(tag.replace("p", "."))
+
+
+def discover_lambdas(roots, source, from_):
+    """Every reg tag present under the roots, ascending by lambda.
+
+    Both file families end in _reg<tag>.json -- ladder_pop_seed2_N65536_reg0p1
+    and train_eval_log_reg0p1 alike -- so one regex enumerates either.
+    """
+    pat = ("train_eval_log_reg*.json" if from_ == "train-eval"
+           else f"ladder_{source}_seed*_N*_reg*.json")
+    tags = set()
+    for root, _ in roots:
+        for f in Path(root).rglob(pat):
+            m = FILE_LAMBDA_RE.search(f.name)
+            if m:
+                tags.add(m.group(1))
+    return sorted(tag_lambda(t) for t in tags)
+
+
+def separate_onset_labels(fig, label_pairs, fontsize):
+    """Drop T_global one line in any panel where it actually overlaps T_elb.
+
+    Measured, not guessed: an earlier version compared the two onsets as a
+    fraction of the axis and staggered below a fixed threshold. That fires on
+    panels whose labels clear each other comfortably and misses panels where
+    they do not -- whether they collide depends on the rendered width of the
+    two strings, not on the gap alone. One draw pass gives the real extents.
+    """
+    fig.canvas.draw()
+    renderer = fig.canvas.get_renderer()
+    moved = 0
+    for ann_e, ann_g in label_pairs:
+        if ann_e is None or ann_g is None:
+            continue
+        be = ann_e.get_window_extent(renderer)
+        bg = ann_g.get_window_extent(renderer)
+        if be.x1 + 3.0 > bg.x0 and bg.x1 + 3.0 > be.x0:
+            dx, dy = ann_g.xyann
+            ann_g.xyann = (dx, dy - 1.35 * fontsize)
+            moved += 1
+    return moved
+
+
+def _repad_xlabels(fig, args, moved, layout):
+    """A dropped T_global occupies the line the x label sits on, so the label
+    has to move down with it -- otherwise de-colliding the two markers just
+    collides one of them with 'gradient steps' instead."""
+    if not moved:
+        return
+    for ax in fig.axes:
+        if ax.get_xlabel():
+            ax.xaxis.labelpad += 1.45 * args.onset_fontsize
+    layout()
+
+
+def save_fig(fig, args):
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(out_path, dpi=200, bbox_inches="tight")
-    plt.close(fig)
     print(f"wrote {out_path}")
 
 
-def main_split_by_seed(args):
-    """4 plots total (2 seeds x 2 conditions), each combining every N as
-    stacked rows -- the transpose of main_beforeafter_per_seed's split-output
-    (which splits by (N, seed) with before/after as columns)."""
-    n_vals = (set(int(x) for x in args.n_vals.split(",")) if args.n_vals else None)
-    results_root = Path(args.results_root)
+def make_lambda_grid(roots, finder, keys, n_iter_map, seeds, args):
+    """One panel per lambda at a SINGLE N, wrapped into --ncols columns.
 
-    def build_n_iter_map(explicit, target_steps, label):
-        m = parse_n_iter_map(explicit)
-        if m is None and target_steps is not None:
-            if not n_vals:
-                raise SystemExit(f"--target-steps-{label} also needs --n-vals -- "
-                                 f"or use --n-iter-map-{label} instead.")
-            m = {N: expected_n_iter(N, target_steps, args.batch) for N in n_vals}
-        return m
+    A different question from the before/after grid: there the axis of
+    variation is data and the comparison is two lambdas; here N is pinned and
+    lambda is swept, so the grid reads as a dose-response -- how far the global
+    onset moves as the regularizer is turned up.
+    """
+    if args.n_vals:
+        Ns = [int(x) for x in args.n_vals.split(",")]
+        if len(Ns) != 1:
+            raise SystemExit(f"--panels lambda pins ONE training size; got "
+                             f"--n-vals {args.n_vals}. Pass a single value.")
+        N = Ns[0]
+    else:
+        N = args.n_train
 
-    n_iter_map_before = build_n_iter_map(args.n_iter_map_before, args.target_steps_before, "before")
-    n_iter_map_after = build_n_iter_map(args.n_iter_map_after, args.target_steps_after, "after")
-    runs_before = discover(results_root, args.reg_lambda_before, n_vals, n_iter_map=n_iter_map_before,
-                           seeds=parse_seeds(args.seeds))
-    runs_after = discover(results_root, args.reg_lambda_after, n_vals, n_iter_map=n_iter_map_after,
-                          seeds=parse_seeds(args.seeds))
+    lams = ([float(x) for x in args.lambdas.split(",")] if args.lambdas
+            else discover_lambdas(roots, args.source, args.from_))
+    if not lams:
+        raise SystemExit(f"No _reg<tag>.json files found under "
+                         f"{[str(r) for r, _ in roots]}")
 
-    all_seeds = sorted({seed for runs in (runs_before, runs_after)
-                        for seed_paths in runs.values() for seed, _ in seed_paths})
-    if not all_seeds:
-        raise SystemExit(f"No train_eval_log files found under {results_root}")
+    print(f"source={args.source}  N={N}  lambdas={lams}  "
+          f"roots={[str(r) for r, _ in roots]}")
 
-    stem, suffix = Path(args.out).stem, Path(args.out).suffix
-    out_dir = Path(args.out).parent
-    out_dir.mkdir(parents=True, exist_ok=True)
+    entries, titles = [], []
+    for lam in lams:
+        runs = finder(roots, args.source, lam, {N}, path_filter=None,
+                      n_iter_map=n_iter_map, seeds=seeds)
+        if N not in runs:
+            print(f"  lambda={lam:g}: NO DATA at N={N} -- panel left blank")
+            entries.append(None)
+        else:
+            got = sorted(sd for sd, _ in runs[N])
+            if args.require_seeds is not None and len(got) < args.require_seeds:
+                raise SystemExit(f"--require-seeds {args.require_seeds} but "
+                                 f"lambda={lam:g} has {len(got)} seed(s) at "
+                                 f"N={N}: {got}")
+            print(f"  lambda={lam:g}: {len(got)} seeds {got}")
+            entries.append(load_run(runs[N], N, allow_partial=args.allow_partial,
+                                    keys=keys))
+        titles.append(rf"$\lambda = {lam:g}$")
 
-    for seed in all_seeds:
-        for cond_label, runs, lam in (("before", runs_before, args.reg_lambda_before),
-                                      ("after", runs_after, args.reg_lambda_after)):
-            N_to_path = {}
-            for N, seed_paths in runs.items():
-                for s, p in seed_paths:
-                    if s == seed:
-                        N_to_path[N] = (seed, p)
-            if not N_to_path:
-                print(f"seed {seed}, {cond_label} (reg_lambda={lam}): no data, skipping")
-                continue
-            title = f"seed {seed}, {cond_label} (reg_lambda={lam})"
-            out_path = out_dir / f"{stem}_seed{seed}_{cond_label}{suffix}"
-            render_seed_condition_grid(N_to_path, seed, args, title, out_path)
+    if all(e is None for e in entries):
+        raise SystemExit(f"No data at N={N} for any of {lams}")
+
+    render_panel_grid(entries, titles, args)
+
+
+def make_root_grid(roots, finder, keys, n_iter_map, seeds, args):
+    """One panel per results TREE, at a single N and a single lambda.
+
+    For comparing architectures trained on the same data: each tree is a
+    different model, so the trees are NOT merged and the same (N, seed) living
+    in both is the point rather than a duplicate-seed collision.
+    """
+    if args.n_vals:
+        Ns = [int(x) for x in args.n_vals.split(",")]
+        if len(Ns) != 1:
+            raise SystemExit(f"--panels root pins ONE training size; got "
+                             f"--n-vals {args.n_vals}. Pass a single value.")
+        N = Ns[0]
+    else:
+        N = args.n_train
+    lam = args.reg_lambda_before
+
+    labels = ([x.strip() for x in args.panel_labels.split(",")]
+              if args.panel_labels else [r.name for r, _ in roots])
+    if len(labels) != len(roots):
+        raise SystemExit(f"--panel-labels has {len(labels)} entries for "
+                         f"{len(roots)} --results-root trees")
+
+    print(f"source={args.source}  N={N}  lambda={lam:g}  "
+          f"roots={[str(r) for r, _ in roots]}")
+
+    entries, titles = [], []
+    for (root, root_seeds), label in zip(roots, labels):
+        runs = finder([(root, root_seeds)], args.source, lam, {N},
+                      path_filter=None, n_iter_map=n_iter_map, seeds=seeds)
+        if N not in runs:
+            print(f"  {label}: NO DATA at N={N} -- panel left blank")
+            entries.append(None)
+        else:
+            got = sorted(sd for sd, _ in runs[N])
+            if args.require_seeds is not None and len(got) < args.require_seeds:
+                raise SystemExit(f"--require-seeds {args.require_seeds} but "
+                                 f"{label} has {len(got)} seed(s) at N={N}: "
+                                 f"{got}")
+            print(f"  {label}: {len(got)} seeds {got}")
+            entries.append(load_run(runs[N], N, allow_partial=args.allow_partial,
+                                    keys=keys))
+        titles.append(label)
+
+    if all(e is None for e in entries):
+        raise SystemExit(f"No data at N={N}, lambda={lam:g} in any tree")
+    render_panel_grid(entries, titles, args)
+
+
+def render_panel_grid(entries, titles, args):
+    """Lay out and save a grid of one panel per entry.
+
+    Shared by --panels lambda and --panels root: the two differ only in
+    what each panel IS, never in how the grid is drawn, so the axes
+    limits, the shared loss range, the de-collision pass and the x-label
+    repadding all live here once.
+    """
+    xmin = min(e[0].min() for e in entries if e)
+    xmax = max(e[0].max() for e in entries if e)
+    ymin, ymax = np.inf, -np.inf
+    lmin, lmax = np.inf, -np.inf
+    for e in entries:
+        if e is None:
+            continue
+        steps, out, n_seeds, cov = e
+        for key in ("n_global", "n_local"):
+            mean, std = out[key]
+            lo, hi = np.nanmin(mean), np.nanmax(mean)
+            if args.show_std and n_seeds > 1:
+                lo = min(lo, np.nanmin(mean - std))
+                hi = max(hi, np.nanmax(mean + std))
+            ymin, ymax = min(ymin, lo), max(ymax, hi)
+        if "loss" in out:
+            lmin = min(lmin, float(np.nanmin(out["loss"][0])))
+            lmax = max(lmax, float(np.nanmax(out["loss"][0])))
+    pad = 0.05 * (ymax - ymin)
+    ylim = (ymin - pad if args.ymin is None else args.ymin,
+            ymax + pad if (args.ymax is None or args.ymax < 0) else args.ymax)
+    loss_ylim = None
+    if np.isfinite(lmin) and lmax > lmin:
+        lpad = 0.08 * (lmax - lmin)
+        loss_ylim = (lmin - lpad, lmax + lpad)
+    if loss_ylim is not None or args.loss_ymin is not None or args.loss_ymax is not None:
+        base = loss_ylim or (0.0, 1.0)
+        loss_ylim = (base[0] if args.loss_ymin is None else args.loss_ymin,
+                     base[1] if args.loss_ymax is None else args.loss_ymax)
+
+    ncols = max(1, args.ncols)
+    nrows = -(-len(entries) // ncols)
+    cell = 3.4
+    cell_h = cell * args.box_aspect if args.box_aspect else 3.6
+    fig, axes = plt.subplots(nrows, ncols, sharex=True, sharey=True,
+                             figsize=(cell * ncols + 1.2, cell_h * nrows + 1.4))
+    axes = np.asarray(axes).reshape(nrows, ncols)
+
+    label_pairs = []
+    for k in range(nrows * ncols):
+        r, c = divmod(k, ncols)
+        ax = axes[r, c]
+        if k >= len(entries):
+            ax.set_visible(False)
+            continue
+        if entries[k] is None:
+            ax.text(0.5, 0.5, "no data", ha="center", va="center",
+                    transform=ax.transAxes, fontsize=11, color="0.5")
+            ax.set_xscale("log")
+            ax.set_title(titles[k], fontsize=args.title_fontsize)
+            for sp in ("top", "right", "left", "bottom"):
+                ax.spines[sp].set_visible(True)
+                ax.spines[sp].set_color("black")
+                ax.spines[sp].set_linewidth(1.6)
+            ax.tick_params(colors="black", labelsize=args.tick_fontsize, width=1.3)
+            if args.box_aspect:
+                ax.set_box_aspect(args.box_aspect)
+            continue
+        steps, out, n_seeds, cov = entries[k]
+        _, pair = plot_cell(ax, steps, out, n_seeds, args.show_std, titles[k],
+                  n_markers=args.n_markers, box_aspect=args.box_aspect,
+                  show_onset=args.show_onset, onset_labels=args.onset_labels,
+                  onset_frac=args.onset_frac,
+                  label_global=args.label_global_color,
+                  label_elb=args.label_elb_color,
+                  onset_fontsize=args.onset_fontsize,
+                  onset_min_drop=args.onset_min_drop,
+                  onset_label_y=args.onset_label_y,
+                  loss_ylim=loss_ylim,
+                  loss_label=(c == ncols - 1),
+                  loss_name=args.test_loss_name,
+                  legend_fontsize=args.legend_fontsize,
+                  title_fontsize=args.title_fontsize,
+                  tick_fontsize=args.tick_fontsize,
+                  axis_fontsize=args.axis_fontsize)
+        ax.set_ylim(*ylim)
+        ax.set_xlim(xmin, xmax)
+        label_pairs.append(pair)
+
+    below = args.show_onset and args.onset_labels and args.onset_label_y < 0
+    pad_x = args.xlabel_pad if args.xlabel_pad is not None else (26.0 if below else 4.0)
+    # The last row can be short, so the x label goes on the LAST VISIBLE axes of
+    # each column rather than on row -1, which would otherwise be an invisible
+    # slot and lose both the label and the tick labels for that column.
+    for c in range(ncols):
+        rows_here = [r for r in range(nrows) if r * ncols + c < len(entries)]
+        if not rows_here:
+            continue
+        ax = axes[max(rows_here), c]
+        ax.set_xlabel("gradient steps", fontsize=args.axis_fontsize,
+                      color="black", labelpad=pad_x)
+        ax.tick_params(axis="x", labelbottom=True)
+
+    fig.text(0.005, 0.5, "rescaled risk", fontsize=args.axis_fontsize + 1,
+             color="black", rotation=90, va="center", ha="left")
+    if args.suptitle:
+        fig.suptitle(args.suptitle, fontsize=15, color="black")
+    # Extra vertical room: with the onset labels below each panel, the default
+    # pad lets a top-row label sit against the next row's title.
+    fig.tight_layout(rect=(0.02, 0, 1, 0.96 if args.suptitle else 1.0),
+                     h_pad=(3.2 if (nrows > 1 and below) else 1.08))
+    layout = lambda: fig.tight_layout(
+        rect=(0.02, 0, 1, 0.96 if args.suptitle else 1.0),
+        h_pad=(3.2 if (nrows > 1 and below) else 1.08))
+    moved = separate_onset_labels(fig, label_pairs, args.onset_fontsize)
+    _repad_xlabels(fig, args, moved, layout)
+    save_fig(fig, args)
 
 
 def main(args):
-    if bool(args.reg_lambda_before is not None) != bool(args.reg_lambda_after is not None):
-        raise SystemExit("--reg-lambda-before and --reg-lambda-after must be given together "
-                         "(before/after modes) -- for a single lambda, use --reg-lambda "
-                         "instead (with --per-seed if you want individual rows).")
-    if args.reg_lambda_before is not None:
-        if args.split_by_seed:
-            main_split_by_seed(args)
-        else:
-            main_beforeafter_per_seed(args)
-    else:
-        if args.reg_lambda is None:
-            raise SystemExit("Need either --reg-lambda (single-lambda mode) or both "
-                             "--reg-lambda-before/-after (before/after modes).")
-        main_single(args)
-
-
-def main_beforeafter_per_seed(args):
-    """N-wise before/after-regularization comparison, one row per (N, seed) --
-    combines --per-seed's row granularity with combine_lagreg_ladder_beforeafter.py's
-    before/after column layout, applied to the composition strip instead of a
-    line plot. Needs a genuine subplot grid (one ax per cell) rather than the
-    single shared-axis + row-offset approach main_single() uses, since strips
-    at different (N, seed) rows are now independent cells, not stacked bands
-    of one continuous axis."""
-    channels = [c.strip() for c in args.channels.split(",")]
-    if len(channels) != 3:
-        raise ValueError(f"--channels needs exactly 3 keys, got {channels}")
     n_vals = (set(int(x) for x in args.n_vals.split(",")) if args.n_vals else None)
-    results_root = Path(args.results_root)
+    roots = parse_roots(args.results_root)
+    n_iter_map_before = parse_n_iter_map(args.n_iter_map_before)
+    n_iter_map_after = parse_n_iter_map(args.n_iter_map_after)
+    if n_iter_map_before is None and args.target_steps_before is not None:
+        if not n_vals:
+            raise SystemExit("--target-steps-before also needs --n-vals (to know which "
+                             "N to compute n_iter for) -- or use --n-iter-map-before instead.")
+        n_iter_map_before = {N: expected_n_iter(N, args.target_steps_before, args.batch)
+                             for N in n_vals}
+    if n_iter_map_after is None and args.target_steps_after is not None:
+        if not n_vals:
+            raise SystemExit("--target-steps-after also needs --n-vals (to know which "
+                             "N to compute n_iter for) -- or use --n-iter-map-after instead.")
+        n_iter_map_after = {N: expected_n_iter(N, args.target_steps_after, args.batch)
+                            for N in n_vals}
 
-    def build_n_iter_map(explicit, target_steps, label):
-        m = parse_n_iter_map(explicit)
-        if m is None and target_steps is not None:
-            if not n_vals:
-                raise SystemExit(f"--target-steps-{label} also needs --n-vals -- "
-                                 f"or use --n-iter-map-{label} instead.")
-            m = {N: expected_n_iter(N, target_steps, args.batch) for N in n_vals}
-        return m
+    seeds = set(int(x) for x in args.seeds.split(",")) if args.seeds else None
+    # ONE source for the whole figure, never a mix: the two files are written by
+    # the same evaluator but on their own eval grids, so a cell fed by ladder
+    # files for some seeds and train_eval logs for others would be averaging
+    # across grids without saying so.
+    if getattr(args, "from_") == "train-eval":
+        finder = discover_train_eval
+        keys = (f"{args.source}_n_global", f"{args.source}_n_local")
+    else:
+        finder = discover
+        keys = ("n_global", "n_local")
+    if args.test_loss:
+        # The loss column lives only in the train_eval log; the standalone
+        # ladder files carry n_global/n_local and nothing else.
+        if args.from_ != "train-eval":
+            raise SystemExit("--test-loss needs --from train-eval: the "
+                             "standalone ladder_*.json files have no loss "
+                             "column.")
+        keys = keys + (args.test_loss_key or f"{args.source}_loss_total",)
+    if args.panels == "root":
+        return make_root_grid(roots, finder, keys, n_iter_map_before,
+                              seeds, args)
+    if args.panels == "lambda":
+        # The two maps are built the same way; --panels lambda has one grid
+        # of panels, so it uses the 'before' one.
+        return make_lambda_grid(roots, finder, keys, n_iter_map_before,
+                                seeds, args)
 
-    n_iter_map_before = build_n_iter_map(args.n_iter_map_before, args.target_steps_before, "before")
-    n_iter_map_after = build_n_iter_map(args.n_iter_map_after, args.target_steps_after, "after")
+    runs_before = ({} if args.only == "after" else
+                   finder(roots, args.source, args.reg_lambda_before, n_vals,
+                          path_filter=args.path_filter_before,
+                          n_iter_map=n_iter_map_before, seeds=seeds))
+    runs_after = ({} if args.only == "before" else
+                  finder(roots, args.source, args.reg_lambda_after, n_vals,
+                         path_filter=args.path_filter_after,
+                         n_iter_map=n_iter_map_after, seeds=seeds))
 
-    runs_before = discover(results_root, args.reg_lambda_before, n_vals, n_iter_map=n_iter_map_before,
-                           seeds=parse_seeds(args.seeds))
-    runs_after = discover(results_root, args.reg_lambda_after, n_vals, n_iter_map=n_iter_map_after,
-                          seeds=parse_seeds(args.seeds))
+    if args.only == "before":
+        row_specs = [("before", runs_before, args.reg_lambda_before)]
+    elif args.only == "after":
+        row_specs = [("after", runs_after, args.reg_lambda_after)]
+    else:
+        row_specs = [("before", runs_before, args.reg_lambda_before),
+                     ("after", runs_after, args.reg_lambda_after)]
 
-    all_Ns = set(runs_before) | set(runs_after)
+    all_Ns = set().union(*(set(r) for _, r, _ in row_specs))
     if not all_Ns:
-        raise SystemExit(f"No train_eval_log files found for reg_lambda in "
-                         f"{{{args.reg_lambda_before}, {args.reg_lambda_after}}} under {results_root}")
+        what = ("train_eval_log_reg*.json" if args.from_ == "train-eval"
+                else f"ladder_{args.source}_*.json")
+        lams = sorted({lam for _, _, lam in row_specs})
+        raise SystemExit(
+            f"No {what} found for reg_lambda in {lams} under "
+            f"{[str(r) for r, _ in roots]}"
+        )
 
-    print(f"before=reg_lambda={args.reg_lambda_before}  after=reg_lambda={args.reg_lambda_after}")
-    for label, runs in (("before", runs_before), ("after", runs_after)):
+    print(f"source={args.source}  results_root={[str(r) for r, _ in roots]}  "
+          f"before=reg_lambda={args.reg_lambda_before}  after=reg_lambda={args.reg_lambda_after}")
+    for label, runs, _lam in row_specs:
         print(f"  {label}: found N = {sorted(runs)}")
         for N, seed_paths in runs.items():
-            print(f"    N={N:>6}  {[(s, p.name) for s, p in seed_paths]}")
+            print(f"    N={N:>6}  {len(seed_paths)} seed file(s): "
+                  f"{[(s, p.name) for s, p in seed_paths]}")
 
-    # rows: every (N, seed) present in EITHER column, N descending, seed ascending
-    seeds_by_n = {}
-    for runs in (runs_before, runs_after):
-        for N, seed_paths in runs.items():
-            for seed, _ in seed_paths:
-                seeds_by_n.setdefault(N, set()).add(seed)
-    row_keys = [(N, seed) for N in sorted(seeds_by_n, reverse=True)
-               for seed in sorted(seeds_by_n[N])]
+    if args.require_seeds is not None:
+        for label, runs, _lam in row_specs:
+            short = {N: len(sp) for N, sp in runs.items() if len(sp) < args.require_seeds}
+            if short:
+                raise SystemExit(
+                    f"--require-seeds {args.require_seeds} but {label} "
+                    f"(reg_lambda={args.reg_lambda_before if label == 'before' else args.reg_lambda_after}) "
+                    f"is short seeds for: {short}."
+                )
 
-    def find(runs, N, seed):
-        for s, p in runs.get(N, []):
-            if s == seed:
-                return p
-        return None
+    if n_vals is not None:
+        missing_either = n_vals - all_Ns
+        if missing_either:
+            print(f"WARNING: requested N with NO data in EITHER column: "
+                  f"{sorted(missing_either)} -- absent from the grid entirely.")
+        for label, runs, _lam in row_specs:
+            missing = (n_vals & all_Ns) - set(runs)
+            if missing:
+                lam = args.reg_lambda_before if label == "before" else args.reg_lambda_after
+                print(f"WARNING: N present in the other column but missing from "
+                      f"'{label}' (reg_lambda={lam}, under {[str(r) for r, _ in roots]}): "
+                      f"{sorted(missing)} -- that cell left blank.")
+
+    # LAYOUT: 2 ROWS (before, after) x len(Ns) COLUMNS (N values, largest on
+    # the left) -- transposed from the previous len(Ns)-rows x 2-columns
+    # grid, so N values sit side by side horizontally instead of stacking
+    # vertically (was: len(Ns) rows x 2 cols, tall; now: 2 rows x len(Ns)
+    # cols, wide). Everything below is the same computation, just addressed
+    # as axes[row_for_label, col_for_N] instead of axes[row_for_N, col_for_label].
+    Ns = sorted(all_Ns, reverse=True)  # largest N on the left
+    nrows = len(row_specs)
+    cell = 3.4
+    cell_h = cell * args.box_aspect if args.box_aspect else 3.6
+    fig, axes = plt.subplots(nrows, len(Ns), sharex=True, sharey=True,
+                             figsize=(cell * len(Ns) + 1.2,
+                                      cell_h * nrows + 1.4))
+    axes = np.asarray(axes).reshape(nrows, len(Ns))
 
     xmin, xmax = np.inf, -np.inf
-    loaded = {}
-    for (N, seed) in row_keys:
-        for label, runs in (("before", runs_before), ("after", runs_after)):
-            p = find(runs, N, seed)
-            if p is None:
-                loaded[(N, seed, label)] = None
+    ymin, ymax = np.inf, -np.inf
+    loaded = {}  # (N, 'before'|'after') -> (steps, out, n_seeds) or None
+    lmin, lmax = np.inf, -np.inf
+    for N in Ns:
+        for label, runs, _lam in row_specs:
+            if N not in runs:
+                loaded[(N, label)] = None
                 continue
-            steps, rgb, alpha, mem, n_seeds, fields = load_run([(seed, p)], N, args.mem_gain,
-                                                               channels, args.collapse_agg)
-            loaded[(N, seed, label)] = (steps, rgb, alpha, fields)
+            steps, out, n_seeds, cov = load_run(runs[N], N,
+                                               allow_partial=args.allow_partial,
+                                               keys=keys)
+            loaded[(N, label)] = (steps, out, n_seeds, cov)
+            if args.allow_partial and cov.min() < cov.max():
+                full = steps[cov == cov.max()]
+                print(f"    N={N} {label}: PARTIAL -- {cov.max()} seed(s) up to "
+                      f"step {int(full.max())}, then down to {cov.min()} by "
+                      f"step {int(steps.max())}")
             xmin, xmax = min(xmin, steps.min()), max(xmax, steps.max())
+            for key in ("n_global", "n_local"):
+                mean, std = out[key]
+                lo, hi = np.nanmin(mean), np.nanmax(mean)
+                if args.show_std and n_seeds > 1:
+                    lo = min(lo, np.nanmin(mean - std))
+                    hi = max(hi, np.nanmax(mean + std))
+                ymin, ymax = min(ymin, lo), max(ymax, hi)
+            if "loss" in out:
+                lmean = out["loss"][0]
+                lmin = min(lmin, float(np.nanmin(lmean)))
+                lmax = max(lmax, float(np.nanmax(lmean)))
 
-    if args.split_output:
-        stem, suffix = Path(args.out).stem, Path(args.out).suffix
-        out_dir = Path(args.out).parent
-        out_dir.mkdir(parents=True, exist_ok=True)
-        seeds_per_n = {}
-        for (N, seed) in row_keys:
-            seeds_per_n.setdefault(N, []).append(seed)
+    pad = 0.05 * (ymax - ymin)
+    ylim = (ymin - pad, ymax + pad)
+    ylim = (ylim[0] if args.ymin is None else args.ymin,
+            ylim[1] if (args.ymax is None or args.ymax < 0) else args.ymax)
+    # One loss range for the whole grid, so the right-hand axis is comparable
+    # panel to panel rather than each panel autoscaling to its own curve.
+    loss_ylim = None
+    if np.isfinite(lmin) and np.isfinite(lmax) and lmax > lmin:
+        lpad = 0.08 * (lmax - lmin)
+        loss_ylim = (lmin - lpad, lmax + lpad)
+    if loss_ylim is not None or args.loss_ymin is not None or args.loss_ymax is not None:
+        base = loss_ylim or (0.0, 1.0)
+        loss_ylim = (base[0] if args.loss_ymin is None else args.loss_ymin,
+                     base[1] if args.loss_ymax is None else args.loss_ymax)
 
-        for N in sorted(seeds_per_n, reverse=True):
-            seeds = sorted(seeds_per_n[N])
-            n_rows = len(seeds)
-            max_n_steps = max((len(loaded[(N, s, l)][0]) for s in seeds for l in ("before", "after")
-                              if loaded[(N, s, l)] is not None), default=1)
-            auto_width = max(10, 0.7 * max_n_steps)   # ~0.35"/label/column x 2 columns
-            fig_width = args.fig_width or auto_width
-            fig, axes = plt.subplots(n_rows, 2, sharex=True, figsize=(fig_width, 3.0 * n_rows + 0.6))
-            if n_rows == 1:
-                axes = axes.reshape(1, 2)
-
-            for row, seed in enumerate(seeds):
-                for col, label in enumerate(("before", "after")):
-                    ax = axes[row, col]
-                    entry = loaded[(N, seed, label)]
-                    lam = args.reg_lambda_before if label == "before" else args.reg_lambda_after
-                    if row == 0:
-                        ax.set_title(f"{label} (reg_lambda={lam})", fontsize=10)
-                    if entry is None:
-                        ax.text(0.5, 0.5, "no data", ha="center", va="center",
-                                transform=ax.transAxes, fontsize=9, color="0.5")
-                    else:
-                        steps, rgb, alpha, fields = entry
-                        edges = geometric_edges(steps)
-                        strip(ax, 0.0, 1.0, edges, [(*rgb[i], alpha[i]) for i in range(len(steps))])
-                        if args.annotate_valid_pct:
-                            annotate_composition_pct(ax, 0.0, 1.0, edges,
-                                                     fields["valid"], fields["global"], fields["local"], fields["memorized"],
-                                                     alpha=alpha,
-                                                     fontsize=args.valid_pct_fontsize,
-                                                     max_labels=len(steps))
-                        ax.set_xlim(steps.min() * 0.9, steps.max() * 1.1)
-                    ax.set_xscale("log")
-                    ax.set_ylim(0, 1)
-                    ax.set_yticks([])
-                    for s in ("top", "right", "bottom", "left"):
-                        ax.spines[s].set_visible(True)
-                        ax.spines[s].set_linewidth(1.0)
-                    if col == 0:
-                        ax.set_ylabel(f"seed {seed}", fontsize=9, rotation=0, ha="right", va="center")
-                    if row == n_rows - 1:
-                        ax.set_xlabel("gradient steps", fontsize=10)
-
-            fig.suptitle(f"N={N:g} -- reg_lambda={args.reg_lambda_before} vs "
-                        f"{args.reg_lambda_after}", fontsize=12)
-            fig.tight_layout(rect=(0, 0, 1, 0.94))
-            out_path = out_dir / f"{stem}_N{N}{suffix}"
-            fig.savefig(out_path, dpi=200, bbox_inches="tight")
-            plt.close(fig)
-            print(f"wrote {out_path}")
-        return
-
-    fig, axes = plt.subplots(len(row_keys), 2, sharex=True,
-                             figsize=(args.fig_width or 20, 1.1 * len(row_keys) + 1.4))
-    if len(row_keys) == 1:
-        axes = axes.reshape(1, 2)
-
-    for row, (N, seed) in enumerate(row_keys):
-        for col, label in enumerate(("before", "after")):
+    label_pairs = []
+    for col, N in enumerate(Ns):
+        for row, (label, _runs, lam) in enumerate(row_specs):
             ax = axes[row, col]
-            entry = loaded[(N, seed, label)]
-            lam = args.reg_lambda_before if label == "before" else args.reg_lambda_after
-            title = f"{label} (reg_lambda={lam})" if row == 0 else ""
+            entry = loaded[(N, label)]
+            row_title = ("w/o regularization" if lam == 0.0
+                        else rf"with regularization ($\lambda={lam:g}$)")
+            title = f"N={N:g}" if row == 0 else ""
             if entry is None:
                 ax.text(0.5, 0.5, "no data", ha="center", va="center",
-                        transform=ax.transAxes, fontsize=9, color="0.5")
+                        transform=ax.transAxes, fontsize=11, color="0.5")
+                ax.set_xscale("log")
+                ax.set_ylim(*ylim)
+                if row == 0:
+                    ax.set_title(title, fontsize=args.title_fontsize)
+                for s in ("top", "right", "left", "bottom"):
+                    ax.spines[s].set_visible(True)
+                    ax.spines[s].set_color("black")
+                    ax.spines[s].set_linewidth(1.6)
+                ax.tick_params(colors="black", labelsize=args.tick_fontsize, width=1.3)
+                if args.box_aspect:
+                    ax.set_box_aspect(args.box_aspect)
             else:
-                steps, rgb, alpha, fields = entry
-                edges = geometric_edges(steps)
-                strip(ax, 0.0, 1.0, edges, [(*rgb[i], alpha[i]) for i in range(len(steps))])
-                if args.annotate_valid_pct:
-                    annotate_composition_pct(ax, 0.0, 1.0, edges,
-                                             fields["valid"], fields["global"], fields["local"], fields["memorized"],
-                                             alpha=alpha,
-                                             fontsize=args.valid_pct_fontsize,
-                                             max_labels=args.max_labels)
-            ax.set_xscale("log")
-            ax.set_ylim(0, 1)
-            ax.set_yticks([])
-            if row == 0:
-                ax.set_title(title, fontsize=9)
-            for s in ("top", "right", "bottom", "left"):
-                ax.spines[s].set_visible(True)
-                ax.spines[s].set_linewidth(1.0)
-            if col == 0:
-                ax.set_ylabel(f"N={N:g} (seed {seed})", fontsize=9, rotation=0, ha="right", va="center")
+                steps, out, n_seeds, cov = entry
+                _, pair = plot_cell(ax, steps, out, n_seeds, args.show_std, title,
+                         n_markers=args.n_markers, show_onset=args.show_onset,
+                         onset_labels=args.onset_labels,
+                         onset_frac=args.onset_frac,
+                         label_global=args.label_global_color,
+                         label_elb=args.label_elb_color,
+                         box_aspect=args.box_aspect,
+                         onset_fontsize=args.onset_fontsize,
+                         onset_min_drop=args.onset_min_drop,
+                         onset_label_y=args.onset_label_y,
+                         loss_ylim=loss_ylim,
+                         loss_label=(col == len(Ns) - 1),
+                         loss_name=args.test_loss_name,
+                         legend_fontsize=args.legend_fontsize,
+                         title_fontsize=args.title_fontsize,
+                         tick_fontsize=args.tick_fontsize,
+                         axis_fontsize=args.axis_fontsize)
+                label_pairs.append(pair)
+                ax.set_ylim(*ylim)
+            # A one-row figure is one lambda, so the per-row label would just
+            # stack against the shared "rescaled risk" title on the same edge.
+            if col == 0 and (nrows > 1 or args.row_label):
+                ax.set_ylabel(args.row_label or row_title,
+                             fontsize=args.row_fontsize, color="black",
+                             rotation=90, ha="center", va="center", labelpad=14)
 
     for ax in axes.flat:
         ax.set_xlim(xmin, xmax)
-    for col in range(2):
-        axes[-1, col].set_xlabel("gradient steps", fontsize=11)
+    for col in range(len(Ns)):
+        # With the onset labels BELOW the axis they occupy the band the axis
+        # title would otherwise sit in, so the title is pushed clear of them.
+        below = (args.show_onset and args.onset_labels
+                 and args.onset_label_y < 0)
+        axes[-1, col].set_xlabel("gradient steps", fontsize=args.axis_fontsize,
+                                 color="black",
+                                 labelpad=args.xlabel_pad if args.xlabel_pad
+                                 is not None else (26.0 if below else 4.0))
 
-    fig.suptitle(f"Sample composition, reg_lambda={args.reg_lambda_before} vs "
-                f"{args.reg_lambda_after}, per seed", fontsize=13)
-    fig.tight_layout(rect=(0, 0, 1, 0.96))
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out, dpi=200, bbox_inches="tight")
-    print(f"wrote {out}")
+    # Shared y-axis title, distinct from the per-column "N=..." facet
+    # labels (top row titles) and the per-row before/after ylabels.
+    fig.text(0.005, 0.5, "rescaled risk", fontsize=args.axis_fontsize + 1,
+             color="black", rotation=90, va="center", ha="left")
 
-
-def main_single(args):
-    channels = [c.strip() for c in args.channels.split(",")]
-    if len(channels) != 3:
-        raise ValueError(f"--channels needs exactly 3 keys, got {channels}")
-
-    n_vals = (set(int(x) for x in args.n_vals.split(",")) if args.n_vals else None)
-    n_iter_map = parse_n_iter_map(args.n_iter_map)
-    if n_iter_map is None and args.target_steps is not None:
-        if not n_vals:
-            raise SystemExit("--target-steps also needs --n-vals (to know which N "
-                             "to compute n_iter for) -- or use --n-iter-map instead.")
-        n_iter_map = {N: expected_n_iter(N, args.target_steps, args.batch) for N in n_vals}
-
-    runs = discover(Path(args.results_root), args.reg_lambda, n_vals, n_iter_map=n_iter_map,
-                    seeds=parse_seeds(args.seeds))
-    if not runs:
-        raise SystemExit(
-            f"No train_eval_log_reg{reg_tag(args.reg_lambda)}.json found under "
-            f"{args.results_root}" + (f" for N in {sorted(n_vals)}" if n_vals else "")
-        )
-
-    print(f"reg_lambda={args.reg_lambda} -- found {len(runs)} N value(s): {sorted(runs)}")
-    for N, seed_paths in runs.items():
-        print(f"  N={N:>6}  {len(seed_paths)} seed file(s): "
-              f"{[(s, p.name) for s, p in seed_paths]}")
-
-    if args.require_seeds is not None:
-        short = {N: len(sp) for N, sp in runs.items() if len(sp) < args.require_seeds}
-        if short:
-            raise SystemExit(
-                f"--require-seeds {args.require_seeds} but these N have fewer: "
-                f"{short}."
-            )
-    if n_vals is not None:
-        missing = n_vals - set(runs)
-        if missing:
-            print(f"WARNING: requested N values with NO data found: {sorted(missing)} "
-                  f"-- these rows will simply be absent from the plot, not blank rows.")
-
-    # Build the list of plot rows. Default: one row per N, all its seeds
-    # averaged inside load_run (unchanged behaviour). --per-seed: one row
-    # per (N, seed), each passed to load_run as a single-element list --
-    # load_run's own averaging is then a no-op (mean of one thing is itself),
-    # so no separate single-seed code path is needed.
-    if args.per_seed:
-        panel_rows = []
-        for N in sorted(runs, reverse=True):          # largest N first, seeds in seed order within
-            for seed, p in sorted(runs[N]):
-                panel_rows.append((f"N={N:g} (seed {seed})", N, [(seed, p)]))
-    else:
-        panel_rows = [(None, N, seed_paths) for N, seed_paths in runs.items()]  # label set below
-
-    # Two-row gridspec: main strip on top, colour key below (was: a narrow
-    # side column next to the strip) -- height_ratios keeps the key short
-    # relative to the main plot regardless of how many N rows it has.
-    fig = plt.figure(figsize=(args.fig_width or 13, 0.8 * (0.85 * len(panel_rows) + 2.3)))
-    gs = fig.add_gridspec(2, 1, height_ratios=[max(len(panel_rows), 1), 0.7], hspace=0.2)
-    ax = fig.add_subplot(gs[0])
-    axk = fig.add_subplot(gs[1])
-
-    # Row edges: geometric-by-N-value only makes sense when every row has a
-    # DISTINCT N (default mode) -- with --per-seed, multiple rows share the
-    # same N, and geometric_edges would produce zero-width strips for
-    # duplicates. Use uniform ordinal spacing (row i occupies [i, i+1])
-    # whenever rows aren't guaranteed distinct.
-    if args.per_seed:
-        n_rows = len(panel_rows)
-        y_edges = np.arange(n_rows + 1, dtype=float)
-    else:
-        Ns = np.array(sorted(runs.keys()), dtype=float)
-        y_edges = geometric_edges(Ns)
-
-    yticks, ylabels = [], []
-    xmin, xmax = np.inf, -np.inf
-
-    for row, (label, N, seed_paths) in enumerate(panel_rows):
-        steps, rgb, alpha, mem, n_seeds, fields = load_run(
-            seed_paths, N, args.mem_gain, channels, args.collapse_agg)
-        print(f"  N={N:>6}  step range {steps[0]:.0f} .. {steps[-1]:.0f}  "
-              f"({n_seeds} seed(s) averaged)" if not args.per_seed else
-              f"  {label}  step range {steps[0]:.0f} .. {steps[-1]:.0f}")
-        edges = geometric_edges(steps)
-        xmin, xmax = min(xmin, edges[0]), max(xmax, edges[-1])
-
-        y0, y1 = y_edges[row], y_edges[row + 1]
-        strip(ax, y0, y1 - y0, edges, [(*rgb[i], alpha[i]) for i in range(len(steps))])
-        if args.annotate_valid_pct:
-            annotate_composition_pct(ax, y0, y1 - y0, edges,
-                                     fields["valid"], fields["global"], fields["local"], fields["memorized"],
-                                     alpha=alpha,
-                                     fontsize=args.valid_pct_fontsize,
-                                     max_labels=args.max_labels)
-
-        if args.per_seed:
-            yticks.append((y0 + y1) / 2)
-            ylabels.append(label)
-        else:
-            yticks.append(N)
-            ylabels.append(f"{N:g}")
-
-    ax.set_xscale("log")
-    if not args.per_seed:
-        ax.set_yscale("log")
-    ax.set_xlim(xmin, xmax)
-    ax.set_ylim(y_edges[0], y_edges[-1])
-    ax.set_yticks(yticks)
-    ax.set_yticklabels(ylabels, fontsize=9)
-    ax.set_yticks([], minor=True)  # no minor-tick dashes between the N labels
-    ax.set_ylabel("training size", fontsize=12)
-    ax.set_xlabel("gradient steps", fontsize=12)
-    for s in ("top", "right", "bottom", "left"):
-        ax.spines[s].set_visible(True)
-        ax.spines[s].set_linewidth(1.0)
-
-    # No title, and no caption/subtitle line above the axes either (was:
-    # ax.set_title(...) plus a descriptive "colour = additive mix of..."
-    # caption) -- the colour_key below the plot now carries that
-    # information on its own.
-    colour_key(axk, channels)
-
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(out, dpi=200, bbox_inches="tight")
-    print(f"wrote {out}")
+    # No heading by default: the reference figure carries none, and the row
+    # labels plus the column titles already say what every panel is.
+    if args.suptitle:
+        fig.suptitle(args.suptitle, fontsize=15, color="black")
+    layout = lambda: fig.tight_layout(
+        rect=(0.02, 0, 1, 0.96 if args.suptitle else 1.0))
+    layout()
+    moved = separate_onset_labels(fig, label_pairs, args.onset_fontsize)
+    _repad_xlabels(fig, args, moved, layout)
+    save_fig(fig, args)
 
 
 if __name__ == "__main__":
     p = ArgumentParser()
     p.add_argument("--results-root", type=str, required=True,
-                   help="Root to search (e.g. results_lagreg_sweep).")
-    p.add_argument("--reg-lambda", type=float, default=None,
-                   help="Single-lambda mode: which reg_lambda's runs to plot, e.g. 0.1. "
-                        "Mutually exclusive with --reg-lambda-before/-after.")
-    p.add_argument("--reg-lambda-before", type=float, default=None,
-                   help="Before/after-per-seed grid mode: the 'before' column's "
-                        "reg_lambda. Must be given together with --reg-lambda-after.")
+                   help="One tree, or several comma-separated, each optionally "
+                        "pinned to the seeds to take from it with '@' and '+': "
+                        "'../results_lagreg_200k@0+1,../results_lagreg_sweep@2+3+4'. "
+                        "BOTH rows are read from the same trees, distinguished "
+                        "only by --reg-lambda-before/-after.")
+    p.add_argument("--reg-lambda-before", type=float, default=0.0,
+                   help="The 'before' row's reg_lambda, e.g. 0.0 (unregularized). "
+                        "Must be one of the LAMBDAS values the sweep actually ran.")
     p.add_argument("--reg-lambda-after", type=float, default=None,
-                   help="Before/after-per-seed grid mode: the 'after' column's "
-                        "reg_lambda. Must be given together with --reg-lambda-before.")
-    p.add_argument("--n-vals", type=str, default=None,
-                   help="Comma-separated N values to include, e.g. "
-                        "4096,8192,16384,65536. Default: all N found.")
-    p.add_argument("--seeds", type=str, default=None,
-                   help="Comma-separated seeds to include, e.g. 2,3,4. Default: all seeds "
-                        "found. Applies in every mode (single, before/after, split).")
-    p.add_argument("--n-iter-map", type=str, default=None,
-                   help="Single-lambda mode: 'N:n_iter,N:n_iter,...' pinning the exact "
-                        "n_iter to accept per N, read straight off the paths printed "
-                        "when a duplicate-seed error fires (e.g. '512:200000,1024:100000,"
-                        "...'). The authoritative, formula-free disambiguator when "
-                        "results_root has multiple sweep generations.")
-    p.add_argument("--target-steps", type=int, default=None,
-                   help="Single-lambda mode: OPTIONAL CONVENIENCE, auto-generates "
-                        "--n-iter-map via run_lagreg_nsweep_full.sh's own arithmetic. "
-                        "Needs --n-vals too.")
+                   help="The 'after' row's reg_lambda, e.g. 0.1. Required "
+                        "unless --only before, which never draws that row.")
+    p.add_argument("--path-filter-before", type=str, default=None,
+                   help="Keep only 'before' paths containing this substring -- "
+                        "only disambiguates a single N; for multiple N use "
+                        "--n-iter-map-before instead.")
+    p.add_argument("--path-filter-after", type=str, default=None,
+                   help="Same as --path-filter-before, for the 'after' row.")
     p.add_argument("--n-iter-map-before", type=str, default=None,
-                   help="Before/after mode analog of --n-iter-map, for the 'before' column.")
+                   help="'N:n_iter,N:n_iter,...' pinning the exact n_iter to accept "
+                        "per N for the 'before' row, read straight off the paths "
+                        "printed when a duplicate-seed error fires (e.g. "
+                        "'512:200000,1024:100000,...'). The authoritative, formula-"
+                        "free disambiguator when results_root has multiple sweep "
+                        "generations.")
     p.add_argument("--n-iter-map-after", type=str, default=None,
-                   help="Before/after mode analog of --n-iter-map, for the 'after' column.")
+                   help="Same as --n-iter-map-before, for the 'after' row.")
     p.add_argument("--target-steps-before", type=int, default=None,
-                   help="Before/after mode analog of --target-steps, for the 'before' column.")
+                   help="OPTIONAL CONVENIENCE: auto-generates --n-iter-map-before "
+                        "via run_lagreg_nsweep_full.sh's own arithmetic instead of "
+                        "typing the map by hand. Needs --n-vals too. Prefer "
+                        "--n-iter-map-before directly if unsure this formula still "
+                        "matches the sweep script that produced your data.")
     p.add_argument("--target-steps-after", type=int, default=None,
-                   help="Before/after mode analog of --target-steps, for the 'after' column.")
+                   help="Same as --target-steps-before, for the 'after' row.")
     p.add_argument("--batch", type=int, default=512,
                    help="BATCH from the sweep script (default 512) -- only used "
-                        "with --target-steps.")
-    p.add_argument("--channels", type=str, default="local,valid,global")
-    p.add_argument("--mem-gain", type=float, default=1.0)
-    p.add_argument("--collapse-agg", type=str, default="min", choices=["min", "mean"])
+                        "with --target-steps-before/-after.")
+    p.add_argument("--source", type=str, default="pop", choices=["emp", "pop"])
+    p.add_argument("--from", dest="from_", type=str, default="ladder",
+                   choices=["ladder", "train-eval"],
+                   help="Where n_global/n_local come from. 'ladder' (default): "
+                        "the standalone ladder_<source>_seed<S>_N<M>_reg<tag>"
+                        ".json files. 'train-eval': the <source>_n_global / "
+                        "<source>_n_local columns of train_eval_log_reg<tag>"
+                        ".json, with the seed and N read from the path. Use "
+                        "'train-eval' when a tree has train_eval logs but no "
+                        "ladder files -- the figure is otherwise silently "
+                        "missing those seeds.")
+    p.add_argument("--n-vals", type=str, default=None,
+                   help="Comma-separated N values, e.g. 512,1024,2048,4096,8192,16384,65536. "
+                        "Default: all N found in either row.")
     p.add_argument("--require-seeds", type=int, default=None)
-    p.add_argument("--annotate-valid-pct", action="store_true", default=True)
-    p.add_argument("--no-annotate-valid-pct", dest="annotate_valid_pct", action="store_false")
-    p.add_argument("--fig-width", type=float, default=None,
-                   help="Figure width in inches. Default: 13 in single-lambda mode, "
-                        "20 in before/after mode (which needs more since each strip "
-                        "only gets half the width, split across two columns).")
-    p.add_argument("--valid-pct-fontsize", type=float, default=7.5)
-    p.add_argument("--max-labels", type=int, default=12,
-                   help="Show at most this many composition-%% labels per strip, "
-                        "evenly subsampled by index -- avoids illegible overlapping "
-                        "text when eval points are densely, uniformly log-spaced "
-                        "(a width-fraction threshold can't selectively thin those, "
-                        "since every cell has the same width fraction). Increase for "
-                        "more detail if the figure is wide enough to fit it.")
-    p.add_argument("--split-by-seed", action="store_true",
-                   help="Before/after mode: write one file per (seed, condition) -- "
-                        "e.g. 2 seeds x before/after = 4 files -- each combining every "
-                        "N as stacked rows (the transpose of --split-output, which "
-                        "splits by (N, seed) with before/after as columns).")
-    p.add_argument("--split-output", action="store_true",
-                   help="Before/after mode: write ONE FILE PER N instead of a single "
-                        "combined grid -- each file stacks that N's seeds as rows, "
-                        "before/after as columns, full width, EVERY eval-point label "
-                        "shown (no --max-labels subsampling). Output filenames are "
-                        "derived from --out by inserting _N<N> before the extension.")
-    p.add_argument("--per-seed", action="store_true",
-                   help="One row per (N, seed) instead of seed-averaged rows per N. "
-                        "Row spacing switches from log-by-N to uniform ordinal, since "
-                        "multiple rows can share the same N.")
-    p.add_argument("--out", type=str, default="../plots/lagreg_composition.png")
-    main(p.parse_args())
+    p.add_argument("--seeds", type=str, default=None,
+                   help="Comma-separated seeds to include, e.g. 2,3,4. Default: all seeds found.")
+    p.add_argument("--allow-partial", action="store_true",
+                   help="Plot runs that are STILL IN PROGRESS. The step grid "
+                        "becomes the union over seeds and the mean/std are "
+                        "nan-aware, so a step only some seeds have reached is "
+                        "averaged over those seeds; coverage is printed per "
+                        "cell. Without this, mismatched seed grids raise.")
+    p.add_argument("--show-std", action="store_true", default=False,
+                   help="Shade mean +/- 1 SD across seeds, per curve. Off by "
+                        "default: with 10 seeds the ribbons are narrow enough "
+                        "to read as line thickness rather than as spread, and "
+                        "they sit on top of the grey lag band.")
+    p.add_argument("--no-show-std", dest="show_std", action="store_false")
+    p.add_argument("--n-markers", type=int, default=9,
+                   help="Roughly how many markers to draw per line, evenly spaced by "
+                        "index (via markevery) regardless of how many eval points the "
+                        "run actually has -- keeps dense ~45-point runs from looking "
+                        "cluttered without subsampling the line itself.")
+    p.add_argument("--show-onset", action="store_true", default=True,
+                   help="Draw dotted vertical marker lines (red for n_local, blue "
+                        "for n_global) at each curve's 'onset of minimization' -- "
+                        "the first step where it has dropped --onset-frac of "
+                        "the way from its early plateau toward its own minimum.")
+    p.add_argument("--box-aspect", type=float, default=0.85,
+                   help="Panel height / width. 1.0 = square; below 1 is wider "
+                        "than tall (default 0.85). This shapes the BOX only -- "
+                        "the step and risk scales stay independent.")
+    p.add_argument("--no-square", dest="box_aspect", action="store_const",
+                   const=None, help="Let the panels take whatever shape the "
+                                    "layout gives them.")
+    p.add_argument("--ymin", type=float, default=None,
+                   help="Lower limit of the rescaled-risk axis. Default: the "
+                        "data range with 5%% padding.")
+    p.add_argument("--ymax", type=float, default=2.0,
+                   help="Upper limit of the rescaled-risk axis (default 2). "
+                        "Pass a negative value to fall back to the data range. "
+                        "Does NOT touch the test-loss axis, which has "
+                        "--loss-ymin/--loss-ymax.")
+    p.add_argument("--loss-ymin", type=float, default=None)
+    p.add_argument("--loss-ymax", type=float, default=None)
+    p.add_argument("--xlabel-pad", type=float, default=None,
+                   help="Gap in points between the x tick labels and "
+                        "'gradient steps'. Default: 26 when the onset labels "
+                        "sit below the axis, 4 when they are inside.")
+    p.add_argument("--onset-label-y", type=float, default=-0.085,
+                   help="Height of the T_elb / T_global labels in axes "
+                        "fractions. Negative puts them BELOW the x axis "
+                        "(default), alongside the tick labels; a positive "
+                        "value puts them back inside the panel, where they "
+                        "get a white stroke behind them.")
+    p.add_argument("--row-label", type=str, default=None,
+                   help="Override the per-row left label. With --only, the "
+                        "label is dropped unless you pass this.")
+    p.add_argument("--panels", type=str, default="n",
+                   choices=["n", "lambda", "root"],
+                   help="'n' (default): the before/after rows x N columns "
+                        "grid. 'lambda': one panel per regularization strength "
+                        "at a single N, wrapped into --ncols columns -- "
+                        "--only, --reg-lambda-before and --reg-lambda-after "
+                        "are then unused. 'root': one panel per --results-root "
+                        "tree at a single N and --reg-lambda-before, for "
+                        "comparing architectures; the trees are NOT merged, so "
+                        "the same (N, seed) in both is the comparison rather "
+                        "than a collision.")
+    p.add_argument("--panel-labels", type=str, default=None,
+                   help="Comma-separated panel titles, for --panels root "
+                        "(e.g. 'DiT,U-Net'), in --results-root order. "
+                        "Default: each tree's directory name.")
+    p.add_argument("--lambdas", type=str, default=None,
+                   help="Comma-separated lambdas, for --panels lambda. "
+                        "Default: every _reg<tag>.json tag found, ascending.")
+    p.add_argument("--ncols", type=int, default=3,
+                   help="Columns, for --panels lambda (default 3; six lambdas "
+                        "give a 2x3 grid).")
+    p.add_argument("--n-train", type=int, default=65536,
+                   help="The single training size for --panels lambda, when "
+                        "--n-vals is not given.")
+    p.add_argument("--only", type=str, default="both",
+                   choices=["both", "before", "after"],
+                   help="Draw both rows (default), or just one -- a single-row "
+                        "figure for one lambda across N.")
+    p.add_argument("--test-loss", action="store_true",
+                   help="Overlay the loss on a right-hand axis, dashed and "
+                        "achromatic so it does not read as a third member of "
+                        "the blue/red pair. Needs --from train-eval. The range "
+                        "is shared across the whole grid.")
+    p.add_argument("--test-loss-key", type=str, default=None,
+                   help="Which column to draw as the loss. Default: "
+                        "'<source>_loss_total', i.e. pop_loss_total with "
+                        "--source pop.")
+    p.add_argument("--test-loss-name", type=str, default="test loss",
+                   help="Legend entry and right-hand axis label for it.")
+    p.add_argument("--onset-min-drop", type=float, default=0.0,
+                   help="Suppress a curve's onset marker entirely when the "
+                        "curve falls by less than this in absolute terms "
+                        "(plateau minus its own minimum). 0 = always draw. A "
+                        "flat but noisy n_global crosses 15%% of its own tiny "
+                        "range almost at once and plants a meaningless marker; "
+                        "0.5 or so drops T_global from the small-N panels where "
+                        "the global risk never really moves.")
+    p.add_argument("--label-global-color", type=str, default=LABEL_GLOBAL,
+                   help="Colour of the T_global text. Deliberately NOT the "
+                        "n_global curve colour: the text sits on the panel, "
+                        "often over the grey lag band, where the lighter curve "
+                        "blue loses contrast.")
+    p.add_argument("--label-elb-color", type=str, default=LABEL_ELB,
+                   help="Colour of the T_elb text.")
+    p.add_argument("--onset-frac", type=float, default=0.15,
+                   help="How far a curve must fall, as a fraction of its own "
+                        "plateau-to-minimum drop, to count as having started "
+                        "(default 0.15). Larger pushes both markers later; it "
+                        "does not change their ORDER, so the sign of the lag is "
+                        "insensitive to it, but the gap's width is not.")
+    p.add_argument("--no-show-onset", dest="show_onset", action="store_false")
+    p.add_argument("--onset-labels", action="store_true", default=True,
+                   help="Label the two onset lines T_elb (black, the local "
+                        "elbow) and T_global (blue). The lag is the gap.")
+    p.add_argument("--no-onset-labels", dest="onset_labels", action="store_false")
+    p.add_argument("--onset-fontsize", type=float, default=17.0,
+                   help="Size of the T_elb / T_global labels.")
+    p.add_argument("--legend-fontsize", type=float, default=12.0)
+    p.add_argument("--title-fontsize", type=float, default=13.0,
+                   help="The per-column 'N=...' titles.")
+    p.add_argument("--tick-fontsize", type=float, default=12.0)
+    p.add_argument("--axis-fontsize", type=float, default=14.0,
+                   help="'gradient steps' and 'rescaled risk'.")
+    p.add_argument("--row-fontsize", type=float, default=13.0,
+                   help="The per-row 'w/o regularization' labels.")
+    p.add_argument("--suptitle", type=str, default="",
+                   help="Figure heading. Empty (the default) draws none.")
+    p.add_argument("--out", type=str, default="../plots/lagreg_ladder_beforeafter.png")
+    _args = p.parse_args()
+    if _args.panels == "n" and _args.only != "before" \
+            and _args.reg_lambda_after is None:
+        p.error("--reg-lambda-after is required unless --only before")
+    if _args.only != "after" and _args.reg_lambda_before is None:
+        p.error("--reg-lambda-before is required unless --only after")
+    main(_args)

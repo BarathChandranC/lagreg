@@ -272,8 +272,19 @@ def main(args):
 
     # ---------------- model / schedule ----------------
     model_args = {"hidden_size_encoder": args.hidden_size_encoder, "nhead": args.nhead,
-                  "num_layers": args.num_layers, "model_channels": args.model_channels}
-    model, _, actual_hidden = create_model(model_args, vocab_size, seq_len, device)
+                  "num_layers": args.num_layers, "model_channels": args.model_channels,
+                  "unet_base": args.unet_base, "unet_nres": args.unet_nres,
+                  "unet_mult": args.unet_mult, "unet_skip_gate": args.unet_skip_gate}
+    if args.model_name.startswith("unet"):
+        # model_args carries no model_name, so create_model() never sees which
+        # architecture was asked for and always builds the transformer; the flag
+        # otherwise only reaches create_save_path(). Dispatch here instead, which
+        # needs no change to utils.create_model.
+        from modules.unet1d import build_unet1d
+        model, _, actual_hidden = build_unet1d(model_args, vocab_size, seq_len, device,
+                                               branching=args.branching)
+    else:
+        model, _, actual_hidden = create_model(model_args, vocab_size, seq_len, device)
     # NOT compiled: generate_samples() and the eval path call the model with
     # many different batch shapes, which forces repeated recompilation and can
     # cost more than the compiled speedup on the training loop itself.
@@ -470,7 +481,27 @@ def main(args):
 if __name__ == "__main__":
     p = ArgumentParser(description="Train + in-process ladder/sample evaluation.")
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--model-name", type=str, default="transformer")
+    p.add_argument("--model-name", type=str, default="transformer",
+                   help="'transformer' (utils.create_model) or 'unet' "
+                        "(modules.unet1d). Also becomes the top-level results "
+                        "directory name, so the two never share a tree.")
+    p.add_argument("--branching", type=int, default=2,
+                   help="s, children per node. The U-Net uses kernel=stride=s for "
+                        "every downsample, so one stage == one tree level and the "
+                        "bottleneck is the root; depth is log_s(seq_len).")
+    p.add_argument("--unet-base", type=int, default=None,
+                   help="U-Net base channel width (default 128). NOT "
+                        "--hidden-size-encoder, which is 512 for the transformer "
+                        "and would build a ~400M U-Net.")
+    p.add_argument("--unet-nres", type=int, default=None,
+                   help="ResBlocks per U-Net stage (default 1). Not --num-layers.")
+    p.add_argument("--unet-mult", type=str, default=None,
+                   help="Comma-separated channel multipliers, one per resolution "
+                        "(default '1,2,2,2,4' at seq_len=16).")
+    p.add_argument("--unet-skip-gate", type=str, default="one", choices=["one", "zero"],
+                   help="'one' = ordinary U-Net. 'zero' starts every skip closed "
+                        "(learned scalar at 0), forcing information through the "
+                        "root early.")
     p.add_argument("--results-dir", type=str, default=None)
     p.add_argument("--add-flag", type=str, default=None)
 
